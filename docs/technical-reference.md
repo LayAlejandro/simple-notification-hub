@@ -36,7 +36,7 @@ The local log stores one record per action request with destination-specific res
 
 The independent local log is stored in `.storage/simple_notification_hub/` under the Home Assistant configuration directory. It persists across restarts. Retention and size configuration are described in the [installation guide](installation.md#configure-storage). SNH removes expired records on startup, notification processing and settings changes. When capacity is exceeded, it discards complete oldest log segments first; this may remove a small number of extra records. Receipt and result updates enforce the size limit if necessary. Downloads do not trigger cleanup. Internal protection history and temporary export files are separate from the notification log size limit.
 
-The TXT export lists segments oldest first and records in timestamp order within each segment. Requests are timestamped when admitted to the log, so simultaneous requests have a consistent processing order. System clock changes may affect timestamp order. Continuation lines are indented for readability. Example (simulated):
+The TXT export lists segments oldest first and records in timestamp order within each segment. Requests are timestamped when admitted to the log, so simultaneous requests have a consistent processing order. System clock changes may affect timestamp order. Continuation lines are indented for readability. Simulated log record:
 
 ```text
 ========================================================

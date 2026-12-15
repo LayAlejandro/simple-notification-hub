@@ -7,7 +7,11 @@
 
 Cross-platform notifications with integrated logging for Home Assistant.
 
-Simple Notification Hub (SNH) provides a common action for sending native text notifications to Android, iOS and iPadOS devices through the Home Assistant Companion App. It keeps an independent, persistent notification log so users can trace the activity of their automations and scripts.
+Simple Notification Hub (SNH) addresses two common problems when working with Home Assistant notifications: differences in notification implementation across operating systems and the difficulty of tracing notification activity when troubleshooting automations and scripts.
+
+SNH simplifies notification delivery by providing a single, consistent action for Android, iOS and iPadOS Companion App devices while maintaining an independent, persistent notification log. Automations supply the title, message and destinations, and SNH takes care of platform-specific submission and logging.
+
+Simplicity is the project's fundamental design principle. SNH is not intended to become a comprehensive monitoring, event management or alert management platform. Its purpose is to simplify sending notifications and make notification activity traceable, while leaving automation logic and decision-making to Home Assistant.
 
 ## Features
 
@@ -35,8 +39,6 @@ data:
   message: "The garage door remains open.\nDuration: 15 minutes"
 ```
 
-Replace the example notification entity with an actual Companion App notification entity from your installation. The example content is illustrative.
-
 ## Documentation
 
 - [Installation and configuration](docs/installation.md)
@@ -52,4 +54,4 @@ The software is licensed under [GPLv3](LICENSE). The artwork is licensed under [
 
 If you find SNH useful, voluntary donations are welcome through [Buy Me a Coffee](https://buymeacoffee.com/TheBigOgre). All functionality is available without a donation.
 
-<sub>This integration was developed with the assistance of artificial intelligence (AI).</sub>
+<sub>This integration was developed with the assistance of AI.</sub>

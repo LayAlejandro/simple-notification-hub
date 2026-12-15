@@ -15,8 +15,6 @@ data:
   message: "Current level: 15%\nMinimum level: 20%"
 ```
 
-All example notification entities and messages are illustrative. Replace them with the entities and content appropriate for your installation. Use the same action syntax for each supported platform.
-
 ## Compose text
 
 Use double-quoted YAML strings and `\n` for line breaks. This avoids the need to manage the indentation of YAML multiline blocks. The YAML parser decodes the string before SNH receives it. Structural indentation and the surrounding quotation marks are not part of the text. Intentional spaces within the string count toward its length. Other valid YAML string styles and the visual action editor also work because SNH receives decoded text.
@@ -36,7 +34,7 @@ Use double-quoted YAML strings and `\n` for line breaks. This avoids the need to
 For example:
 
 ```yaml
-title: "Alan's room"
+title: "Children's room"
 message: "The sensor reports \"OPEN\".\nTemperature: 35°C"
 ```
 

@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.0.1 — Chismocita
+## v.0.0.2 — Chismocita
+
+- Clarified the project purpose, motivation and scope in the README.
+- Removed redundant example commentary, replaced personal example names and simplified the AI disclosure.
+- Standardized release version notation.
+
+## v.0.0.1 — Chismocita
 
 - Added the unified text notification action for Android, iOS and iPadOS Companion App entities.
 - Added Unicode text limits, ellipsis truncation and independent destination submission results.
