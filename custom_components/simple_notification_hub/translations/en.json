@@ -4,11 +4,12 @@
     "step": {
       "user": {
         "title": "Set up Simple Notification Hub",
-        "description": "Configure local notification logging. Removing the integration permanently deletes its local log and protection history. Download records before removal.",
+        "description": "Simple Notification Hub (SNH) simplifies text notifications for Android, iOS and iPadOS Companion App devices through one Home Assistant action and maintains an independent, persistent notification log.\n\nChoose how long to retain notification records and how much disk space the log may use. The defaults are 48 hours and 1,000 MB. After setup, use `simple_notification_hub.send` in automations and scripts. Download or clear the log from the integration configuration.\n\nRemoving the integration permanently deletes its local log and runaway protection history. Download records before removal.",
         "data": {"retention_hours": "Retention (hours)", "max_size_mb": "Maximum log size (MB)"},
         "data_description": {"retention_hours": "Enter a whole number. Zero or blank retains records until the size limit is reached.", "max_size_mb": "256–5,000 MB. Space is allocated as needed."}
       }
     },
+    "create_entry": {"default": "Simple Notification Hub is ready. Use `simple_notification_hub.send` in your automations and scripts. Open the integration configuration to manage or download the notification log."},
     "error": {"invalid_retention": "Enter zero, blank or a positive whole number.", "invalid_size": "Enter a whole number from 256 to 5,000 MB."},
     "abort": {"single_instance_allowed": "Only one Simple Notification Hub instance is allowed.", "already_configured": "Simple Notification Hub is already configured."}
   },

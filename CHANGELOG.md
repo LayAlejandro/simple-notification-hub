@@ -1,5 +1,11 @@
 # Changelog
 
+## v.0.0.3 — Chismocita
+
+- Added the push notifications category to the integration manifest for Marketplace classification.
+- Expanded the initial setup dialog to explain the integration, log settings and notification action.
+- Added a setup completion message with notification and log management instructions.
+
 ## v.0.0.2 — Chismocita
 
 - Clarified the project purpose, motivation and scope in the README.
