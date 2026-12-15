@@ -1,0 +1,15 @@
+send:
+  target:
+    entity:
+      domain: notify
+      integration: mobile_app
+  fields:
+    title:
+      required: true
+      selector:
+        text:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true

@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.0.1 — Chismocita
+
+- Added the unified text notification action for Android, iOS and iPadOS Companion App entities.
+- Added Unicode text limits, ellipsis truncation and independent destination submission results.
+- Added asynchronous best-effort receipt recording and duplicate/runaway automation protection.
+- Added persistent rotating notification logs, configurable retention and size limits, TXT download and confirmed log clearing/removal.
+- Included integration branding, Marketplace metadata, documentation, software and artwork licenses, and repository validation workflows.
