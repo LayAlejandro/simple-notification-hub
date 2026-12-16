@@ -1,6 +1,6 @@
 # Simple Notification Hub (SNH) - AI reference
 
-Version: v.0.1.1 (Chismocita)
+Version: v.0.2.0 (Chismocita)
 Audience: AI systems assisting with Home Assistant automations, scripts and SNH configuration
 AI compatibility: Generic; independent of AI provider or model
 Scope: Current public functionality only. Do not assume undocumented inputs or capabilities.
@@ -8,7 +8,7 @@ Scope: Current public functionality only. Do not assume undocumented inputs or c
 ## Purpose
 
 - Submit text notifications through a single Home Assistant action for Android, iOS and iPadOS Companion App devices.
-- Maintain an independent, persistent notification log.
+- Maintain independent, persistent Notification and Diagnostic Logs.
 - The calling automation or script determines content, language, recipients, timing and conditions.
 
 ## Requirements
@@ -39,7 +39,7 @@ Inputs:
   - Invalid individual destination: Record failure; process other eligible destinations independently
   - Entity ID normalization: Trim surrounding whitespace and convert to lowercase
   - Caller permission: Permission to control the selected entities required
-  - Empty or non-string list item: Ignore and log a warning
+  - Empty or non-string list item: Ignore and record an error in the Diagnostic Log
   - Platform selection: Automatic
   - Entity identifiers: Use actual entity IDs from the user's installation
 - `data.title`
@@ -49,7 +49,7 @@ Inputs:
   - Missing, non-string, empty or whitespace-only value: Cancel submission and log the issue
   - Multiline: Not supported; line separators cancel submission
   - Excess length: First 39 code points followed by `…`
-  - Truncation: Original and prepared text recorded in the log; warning recorded
+  - Truncation: Transmitted value: Notification Log after successful submission; original value: Diagnostic Log warning
 - `data.message`
   - Required: Yes
   - Type: String
@@ -57,7 +57,7 @@ Inputs:
   - Missing, non-string, empty or whitespace-only value: Cancel submission and log the issue
   - Multiline: Supported
   - Excess length: First 159 code points followed by `…`
-  - Truncation: Original and prepared text recorded in the log; warning recorded
+  - Truncation: Transmitted value: Notification Log after successful submission; original value: Diagnostic Log warning
   - Reserved Companion App commands: Rejected and logged
 
 Output: No action response.
@@ -80,7 +80,7 @@ Delivery receipts:
 - Availability: Depends on Companion App and notification transport
 - Meaning: Receipt processing confirmed; display or reading is not confirmed
 
-Unsupported inputs:
+Unsupported inputs (if supplied as extra fields, ignore and record the field name as a diagnostic warning):
 
 - URL
 - Priority
@@ -151,14 +151,13 @@ Unicode examples (can be entered directly):
 Reserved messages:
 
 - Match: Exact string or prefix, case-sensitive
-- Rejected prefix: `command_`
+- Rejected prefixes: `command_`, `kiosk_`
 - Rejected exact strings:
   - `request_location_update`
   - `clear_badge`
   - `clear_notification`
   - `update_complications`
   - `update_widgets`
-  - `kiosk_show_screensaver`
   - `remove_channel`
   - `TTS`
 - Validation applies to both original and prepared message text.
@@ -198,93 +197,164 @@ Window behavior:
 - A request exactly 60 or 300 seconds old is outside the corresponding window.
 - Invalid or unsupported destinations and cancelled requests do not reserve a send slot.
 - Protection history persists across restarts when storage is available.
-- If history cannot be written: Best-effort in-memory protection continues.
+- If history cannot be written: Best-effort in-memory protection continues; reconcile recent reservations when storage recovers.
 - Clearing the log does not reset protection history.
 - Configuration: Fixed intervals in this version.
 
-## Notification log
+## Notification Log
 
-- Storage: Local, independent and persistent
-- Export format: UTF-8 TXT
-- Record order: Chronological storage order; clock changes may affect timestamps
-- Timestamp: Home Assistant local time with UTC offset
-- Records include:
+- Purpose: Record successfully submitted notifications only
+- Storage: Local and persistent
+- Record scope: One per successfully submitted destination
+- Timestamp: Home Assistant local time with UTC offset (ISO 8601)
+- Record order: Oldest stored records first (by storage order); concurrent requests and clock changes may affect timestamp order
+- Fields:
   - Request ID and timestamp
-  - Home Assistant context ID
-  - Originating automation or script, when reliably identifiable
-  - Original title and message
-  - Prepared title and message when different
-  - Destination entities and available device names, platforms and identifiers
-  - Submission outcomes, warnings and errors
-  - Matching receipt timestamps
-- Storage failure: SNH still attempts eligible submissions; the logging error is reported through the Home Assistant system log.
+  - Source automation or script: When reliably identifiable
+  - Destination entity
+  - Platform
+  - Transmitted title: Up to 40 Unicode code points
+  - Transmitted message: Up to 160 Unicode code points
+  - Status
+  - Receipt timestamp: When a matching receipt is available
+- Status:
+  - `SUBMISSION_COMPLETED`
+    - Meaning: Submission returned without a reported error; device receipt is not confirmed
+  - `DEVICE_RECEIPT_CONFIRMED`
+    - Meaning: Matching Companion App receipt recorded; display or reading is not confirmed
+- Delayed submission failure:
+  - Unconfirmed record: Removed from Notification Log
+  - Receipt-confirmed record: Retained
+  - Error: Recorded in Diagnostic Log
+- Original untruncated content, warnings, failed and suppressed submissions: Diagnostic Log only
+- Receipt after record removal: Ignored; record not recreated
+- Storage failure: Eligible submissions continue; storage error recorded in Diagnostic Log when available and HA system log; notification record may be missing
 
-Destination and request statuses:
+## Diagnostic Log
 
-- `SUBMISSION_COMPLETED`: Submission returned without a reported error; device receipt is not confirmed.
-- `DEVICE_RECEIPT_CONFIRMED`: A matching Companion App receipt is recorded; display or reading is not confirmed.
-- `SUBMISSION_FAILED`: Submission could not be performed or reported an error.
-- `SUBMISSION_PENDING`: Submission has not completed.
-- `SUBMISSION_INTERRUPTED`: Home Assistant stopped before a submission result was recorded.
-- `CANCELLED_INVALID_REQUEST`: Required notification information is missing or invalid.
-- `SUPPRESSED_DUPLICATE`: Identical request within the preceding 60 seconds.
-- `SUPPRESSED_RUNAWAY`: More than two identical requests within the rolling 300-second window.
-- `PARTIAL_FAILURE`: At least one destination failed; another has a different outcome (request summary).
-- `MIXED_OUTCOMES`: Destinations have different recorded outcomes (request summary).
-
-A matching receipt can update a previous submission status while preserving reported errors. Some transport failures may not be visible to SNH.
+- Purpose: Record warnings and errors
+- Storage: Local and persistent
+- Record scope: One per diagnostic event
+- Timestamp: Home Assistant local time with UTC offset (ISO 8601)
+- Record fields:
+  - Timestamp
+  - Severity: `WARNING` or `ERROR`
+  - Event identifier
+  - Details: Relevant information for the event
+  - Request ID: When available
+  - Source: When reliably identifiable
+  - Destination and platform: When applicable
+- Diagnostic events:
+  - `TITLE_TRUNCATED`
+    - Severity: Warning
+    - Details: Original title
+  - `MESSAGE_TRUNCATED`
+    - Severity: Warning
+    - Details: Original message
+  - `DUPLICATE_DESTINATION`
+    - Severity: Warning
+    - Details: Duplicate entity ignored
+  - `SUPPRESSED_DUPLICATE`
+    - Severity: Warning
+    - Details: Identical request in preceding 60 seconds
+  - `SUPPRESSED_RUNAWAY`
+    - Severity: Error
+    - Details: More than two identical requests within rolling 300 seconds
+  - `UNSUPPORTED_PARAMETER`
+    - Severity: Warning
+    - Details: Unsupported field name
+  - `INVALID_DESTINATION`
+    - Severity: Error
+    - Details: Invalid or empty destination list item
+  - `INVALID_REQUEST`
+    - Severity: Error
+    - Details: Missing or invalid required input
+  - `RESERVED_COMMAND`
+    - Severity: Error
+    - Details: Rejected Companion App command
+  - `SUBMISSION_FAILED`
+    - Severity: Error
+    - Details: Destination resolution or submission error
+  - `STORAGE_ERROR`
+    - Severity: Error
+    - Details: Storage or download preparation failure
+  - `INTERNAL_ERROR`
+    - Severity: Error
+    - Details: Unexpected processing error
+- Original truncated field text: Recorded once per affected field; transmitted value can be derived from truncation rules
+- Oversized diagnostic details: Shortened with a capacity marker if a single entry cannot fit
+- Corrective action: None
 
 ## Configuration and log management
 
 Location: Settings > Devices & services > Simple Notification Hub > Configure
-
-Access: Administrator account required for configuration and log management
+Access: Administrator account required
 
 Settings:
 
-- Retention (hours)
-  - Type: Nonnegative whole number or blank
-  - Default: 48
-  - Minimum: 0
-  - Zero or blank: Disable time-based expiration
-  - Maximum: No configured upper input limit
-- Maximum log size (MB)
+- Notification Log retention (days)
   - Type: Whole number
-  - Default: 1000
-  - Minimum: 256
-  - Maximum: 5000
-  - Unit: 1 MB = 1,000,000 bytes
-  - Allocation: On demand; not reserved disk space
+  - Default: 7
+  - Minimum: 0
+  - Maximum: 366
+  - Unit: 24-hour days
+  - Zero: Disable time-based expiration
+- Maximum Notification Log size (MB)
+  - Type: Whole number
+  - Default: 50
+  - Minimum: 10
+  - Maximum: 250
+- Maximum Diagnostic Log size (MB)
+  - Type: Whole number
+  - Default: 10
+  - Minimum: 1
+  - Maximum: 50
+- Storage unit: 1 MB = 1,000,000 bytes
+- Allocation: On demand; not reserved disk space
 
 Retention behavior:
 
-- Size limit: Always applies, including indefinite retention
-- Capacity pressure: Oldest records discarded first; a small number of extra records may be removed
-- Time-based cleanup: Startup, notification processing and configuration changes
-- Size enforcement: Also applies to result and receipt updates as necessary
-- Storage limit excludes protection history and temporary exports
-- Download-triggered cleanup: None
-- Reducing limits: May permanently delete older records
+- Notification Log: Configured age and size limits; age disabled when retention is zero
+- Diagnostic Log:
+  - Time-based expiration: None
+  - Entry-count limit: None
+  - Size-based rotation: Oldest entries first
+- Both logs:
+  - Size limits: Always apply
+  - Capacity pressure: Oldest records discarded first; additional older records may be removed
+  - Housekeeping: Startup, configuration changes, before download of selected log; notification processing for Notification Log, diagnostic event insertion for Diagnostic Log
+  - Size enforcement: Also applies on record writes and updates
+  - Reducing limits: May permanently delete older records
+  - Corrupted storage: Isolated where possible; damaged files can require additional space
+- Storage limits exclude temporary downloads, protection history, database transaction overhead and isolated damaged files
 
 Management operations:
 
 - Download notification log
-  - Filename: `simple_notification_hub_log.txt`
-  - Contents: All records currently retained, including expired records not yet removed
+  - Filename: `simple_notification_hub_notification_log.txt`
+- Download diagnostic log
+  - Filename: `simple_notification_hub_diagnostic_log.txt`
+- Both downloads:
+  - Format: UTF-8 TXT
   - Link expiration: 5 minutes
-  - Retention cleanup: None
   - Access: Authenticated administrator; do not share the signed link
+  - Housekeeping: Before snapshot preparation
+  - Contents: Consistent snapshot after housekeeping
+  - Concurrent downloads: Only one active across both logs; additional requests rejected until completion or cancellation
+  - Temporary space: Additional free disk space for a copy of selected log
 - Clear notification log
   - Confirmation: Required
-  - Effect: Permanently remove retained records
-  - Runaway protection history: Preserved
+  - Effect: Permanently remove Notification Log records; Diagnostic Log and protection history preserved
+- Clear diagnostic log
+  - Confirmation: Required
+  - Effect: Permanently remove Diagnostic Log records; Notification Log and protection history preserved
 - Remove integration
-  - Confirmation: Required through the SNH removal option
-  - Effect: Permanently remove local log and protection history
+  - Confirmation: Required through SNH removal option
+  - Effect: Permanently remove both logs, temporary data and protection history
   - Downloaded copies and backups: Unaffected
-  - Reinstallation: Empty log and default settings
+  - Reinstallation: Empty logs and default settings
   - Native removal: Same deletion behavior; SNH-specific warning may not appear
-  - Download any required records before removal.
+  - Download any required records before removal
 
 Polling:
 
@@ -296,10 +366,9 @@ Polling:
 
 - Select appropriate notification recipients and content.
 - Maintain supported Companion App versions and notification permissions.
-- Allow sufficient disk space for logs, temporary exports and backups.
-- Log capacity: Very large records that cannot fit may not be retained; eligible submissions continue.
+- Allow sufficient disk space for both logs, temporary downloads, protection history and backups.
 - Secure access to logs, downloads, backups and the Home Assistant installation.
-- SNH does not perform security or privacy screening of notification content, identify PII, or redact sensitive information.
+- SNH does not perform security or privacy screening of notification content, identify PII or redact sensitive information.
 
 ## Usage documentation
 

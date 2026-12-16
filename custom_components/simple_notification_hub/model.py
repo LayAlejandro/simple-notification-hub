@@ -27,7 +27,7 @@ def truncate(text: str, limit: int) -> str:
 
 
 def reserved(message: str) -> bool:
-    return message in RESERVED or message.startswith("command_")
+    return message in RESERVED or message.startswith(("command_", "kiosk_"))
 
 
 def fingerprint(title: str, message: str, destination: str) -> str:
@@ -47,59 +47,25 @@ def protection(previous: list[float], now: float) -> tuple[str | None, list[floa
     return result, sorted([*recent, now])[-RUNAWAY_LIMIT:]
 
 
-def overall(record: dict) -> str:
-    if record.get("cancelled"):
-        return INVALID
-    statuses = {d["status"] for d in record["destinations"]}
-    if not statuses:
-        return INVALID
-    if len(statuses) == 1:
-        return next(iter(statuses))
-    if FAILED in statuses:
-        return "PARTIAL_FAILURE"
-    return "MIXED_OUTCOMES"
+def single_line(text: str) -> bool:
+    return not any(ch in text for ch in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
-def _field(name: str, value: object, indent: str = "") -> str:
-    # Keep all content; indent continuation lines to distinguish them from metadata.
+def _field(name: str, value: object) -> str:
     text = str(value).replace("\r\n", "\n").replace("\r", "\\r")
-    return f"{indent}{name}: " + text.replace("\n", "\n" + indent + "  ") + "\n"
+    return f"{name}: " + text.replace("\n", "\n  ") + "\n"
 
 
 def render_record(record: dict) -> str:
-    lines = ["=" * 56 + "\n", _field("Timestamp", record["timestamp"]),
-             _field("Request ID", record["id"])]
-    if record.get("source"):
-        lines.append(_field("Source", record["source"]))
-    if record.get("context_id"):
-        lines.append(_field("HA context ID", record["context_id"]))
-    lines.append("\n")
-    for name in ("title", "message"):
-        original = record.get(name)
-        sent = record.get("sent_" + name, original)
-        if original != sent:
-            lines += [_field("Original " + name, original), _field("Prepared " + name, sent)]
-        else:
-            lines.append(_field(name.capitalize(), original))
-    for warning in record.get("warnings", []):
-        lines.append(_field("Warning", warning))
-    if record.get("cancelled"):
-        lines.append(_field("Error", record["cancelled"]))
-    if record["destinations"]:
-        lines.append("\nDestinations:\n")
-    for dest in record["destinations"]:
-        lines.append("  " + dest["entity"] + "\n")
-        for key, label in (("name", "Device"), ("platform", "Platform"), ("device_id", "HA device ID")):
-            if dest.get(key):
-                lines.append(_field(label, dest[key], "    "))
-        status = dest["status"]
-        lines += [_field("Result", status, "    "), _field("Meaning", DESCRIPTIONS[status], "    ")]
-        if dest.get("receipt_at"):
-            lines.append(_field("Receipt timestamp", dest["receipt_at"], "    "))
-        if dest.get("error"):
-            lines.append(_field("Error", dest["error"], "    "))
-        if dest.get("severity"):
-            lines.append(_field("Severity", dest["severity"], "    "))
-    status = overall(record)
-    lines += ["\n", _field("Result", status), _field("Meaning", DESCRIPTIONS[status]), "=" * 56 + "\n\n"]
-    return "".join(lines)
+    lines = ["=" * 56 + "\n", _field("Timestamp", record["timestamp"])]
+    for key, label in (("request_id", "Request ID"), ("source", "Source"),
+                       ("entity", "Destination"), ("platform", "Platform"),
+                       ("title", "Title"), ("message", "Message"),
+                       ("severity", "Severity"), ("event", "Event"),
+                       ("details", "Details"), ("status", "Result"),
+                       ("receipt_at", "Receipt timestamp")):
+        if record.get(key) is not None:
+            lines.append(_field(label, record[key]))
+    if record.get("status") in DESCRIPTIONS:
+        lines.append(_field("Meaning", DESCRIPTIONS[record["status"]]))
+    return "".join(lines) + "\n"

@@ -37,14 +37,18 @@ Use native Unicode text, including accented letters, symbols and emojis. Composi
 
 Use short, single-line titles and multiline messages as needed. See the [text composition reference](technical-reference.md#text-composition) for escape sequences, emoji counts and truncation rules.
 
-## Manage the notification log
+## Manage the logs
 
 Open **Settings > Devices & services > Simple Notification Hub > Configure**.
 
-- **Download notification log:** Open the download link to save `simple_notification_hub_log.txt`. The link expires in five minutes; reopen the option to generate a new link. A download contains all records stored at the time the snapshot is prepared, including any expired records not yet removed. Downloading does not clean the log.
-- **Clear notification log:** Confirm permanent deletion to remove all retained notification records. This does not reset the recent runaway protection history or delete previously downloaded copies.
-- **Log settings:** Change retention or storage limits as needed. See [configuration](installation.md#configure-storage).
+- **Download notification log:** Save `simple_notification_hub_notification_log.txt` to inspect successfully submitted text and receipt status.
+- **Download diagnostic log:** Save `simple_notification_hub_diagnostic_log.txt` to inspect recent warnings and errors, including original text from truncated fields.
+- **Clear notification log:** Confirm permanent deletion of the Notification Log.
+- **Clear diagnostic log:** Confirm permanent deletion of the Diagnostic Log.
+- **Log settings:** Change the Notification Log retention and either storage limit. See [configuration](installation.md#configure-storage).
 
-The log lists the request timestamp, original text, prepared text when truncated, notification destinations and individual submission outcomes. A matching device receipt adds its timestamp and updates the destination outcome. See the [status reference](technical-reference.md#log-statuses) for explanations.
+Both download links expire after five minutes; reopen the option to obtain a new link. Housekeeping runs before preparing the selected log's snapshot. Only one download can run at a time; wait for the active download to finish before requesting another. Additional temporary disk space is required.
 
-Before building an automation that intentionally repeats notifications, review [runaway automation protection](technical-reference.md#runaway-automation-protection) and [limitations and considerations](limitations.md).
+Clearing either log leaves the other log and recent runaway protection history intact. Previously downloaded files are unaffected.
+
+Use the request ID to correlate a submitted notification with related diagnostic events. See the [log reference](technical-reference.md#log-records) for record fields and meanings. Before building automations that intentionally repeat notifications, review [runaway automation protection](technical-reference.md#runaway-automation-protection).

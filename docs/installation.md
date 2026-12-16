@@ -9,11 +9,11 @@ An administrator account is required for integration configuration and log manag
 ## Install through Marketplace
 
 1. Open **Settings > Marketplace** in Home Assistant.
-2. Open the Marketplace menu and select **Custom repositories**. Connect GitHub if prompted.
-3. Add `https://github.com/LayAlejandro/simple-notification-hub` as an **Integration** repository.
+2. Select **Add from link** in the upper-right corner. Connect GitHub if prompted.
+3. Enter `https://github.com/LayAlejandro/simple-notification-hub` and select **Add**. Choose **Integration** if the repository type is not detected automatically.
 4. Open Simple Notification Hub in Marketplace and install it. Restart Home Assistant if requested.
 5. Open **Settings > Devices & services**, select **Add integration**, and search for **Simple Notification Hub**.
-6. Set the log retention and maximum storage size, then submit the configuration.
+6. Set the Notification Log retention and maximum size of each log, then submit the configuration.
 
 SNH supports a single integration instance per Home Assistant installation. After configuration, Home Assistant hides the **Add service** button. No YAML configuration, separate recipient registration or additional account is required.
 
@@ -27,19 +27,25 @@ Polling is disabled automatically during initial configuration. To change the pr
 
 Open **Settings > Devices & services > Simple Notification Hub > Configure > Log settings**.
 
-Set retention in hours and the maximum log size in MB. Defaults are 48 hours and 1,000 MB. Blank or zero retention disables time-based expiration. See the [configuration reference](technical-reference.md#configuration-and-log-management) for accepted values and limits.
+| Setting | Default | Accepted values |
+| --- | ---: | --- |
+| Notification Log retention (days) | 7 | 0–366 |
+| Maximum Notification Log size (MB) | 50 | 10–250 |
+| Maximum Diagnostic Log size (MB) | 10 | 1–50 |
 
-Reducing either limit may permanently delete older records when the settings are saved. See [disk space and backups](limitations.md#disk-space-and-backups).
+Zero retention disables time-based expiration. The Diagnostic Log has no time-based expiration. Both logs rotate independently under their configured size limits. Reducing a limit may permanently delete older records when settings are saved. See the [configuration reference](technical-reference.md#configuration-and-log-management) for details.
+
+Allow additional free disk space when downloading a log. At the default settings, the combined capacity is 60 MB, and a download can require another 50 MB for a temporary copy. At the maximum settings, allow 300 MB for the logs plus up to 250 MB for the copy, excluding database overhead, protection history, isolated damaged files and backups. See [disk space and backups](limitations.md#disk-space-and-backups).
 
 ## Remove the integration
 
-**Removal permanently deletes the local notification log and runaway protection history.** Download any records you wish to keep first.
+**Removal permanently deletes the local Notification Log, Diagnostic Log and runaway protection history.** Download any records you wish to keep first.
 
 1. Open the SNH integration's **Configure** menu.
 2. Select **Remove integration**.
 3. Read the warning, enable the confirmation option and submit.
 4. If you also wish to remove the installed integration files, uninstall the package from Marketplace.
 
-Home Assistant also provides a native integration removal command. It invokes the same deletion hook, but its standard confirmation may not show the SNH-specific warning. Reinstalling the integration starts a new log and uses the default configuration. Existing backups and previously downloaded files are not deleted by SNH.
+Home Assistant also provides a native integration removal command. It invokes the same deletion hook, but its standard confirmation may not show the SNH-specific warning. Reinstalling the integration starts with empty logs and uses the default configuration. Existing backups and previously downloaded files are not deleted by SNH.
 
 If Home Assistant reports a local storage deletion error, an administrator can remove the residual directory `.storage/simple_notification_hub/` in the Home Assistant configuration directory after removing the integration.

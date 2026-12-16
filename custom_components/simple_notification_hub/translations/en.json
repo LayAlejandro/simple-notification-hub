@@ -4,39 +4,116 @@
     "step": {
       "user": {
         "title": "Set up Simple Notification Hub",
-        "description": "Simple Notification Hub (SNH) simplifies text notifications for Android, iOS and iPadOS Companion App devices through one Home Assistant action and maintains an independent, persistent notification log.\n\nChoose how long to retain notification records and how much disk space the log may use. The defaults are 48 hours and 1,000 MB. After setup, use `simple_notification_hub.send` in automations and scripts. Download or clear the log from the integration configuration.\n\nRemoving the integration permanently deletes its local log and runaway protection history. Download records before removal.",
-        "data": {"retention_hours": "Retention (hours)", "max_size_mb": "Maximum log size (MB)"},
-        "data_description": {"retention_hours": "Enter a whole number. Zero or blank retains records until the size limit is reached.", "max_size_mb": "256–5,000 MB. Space is allocated as needed."}
+        "description": "Simple Notification Hub (SNH) simplifies text notifications for Android, iOS and iPadOS Companion App devices through one Home Assistant action. It retains submitted notifications separately from warnings and errors.\n\nChoose the Notification Log retention and the maximum size of each log. The defaults are 7 days, 50 MB for notifications and 10 MB for diagnostics. Downloads need temporary free space for a copy of the requested log.\n\nAfter setup, use `simple_notification_hub.send` in automations and scripts. Download or clear either log through Configure. Removing the integration permanently deletes both logs and protection history. Download records before removal.",
+        "data": {
+          "retention_days": "Notification Log retention (days)",
+          "max_size_mb": "Maximum Notification Log size (MB)",
+          "diagnostic_size_mb": "Maximum Diagnostic Log size (MB)"
+        },
+        "data_description": {
+          "retention_days": "0–366 days. Zero disables time-based expiration.",
+          "max_size_mb": "10–250 MB. Storage is allocated as needed.",
+          "diagnostic_size_mb": "1–50 MB. Oldest entries are removed when the size limit is reached; no time-based expiration."
+        }
       }
     },
-    "create_entry": {"default": "Simple Notification Hub is ready. Use `simple_notification_hub.send` in your automations and scripts. Open the integration configuration to manage or download the notification log."},
-    "error": {"invalid_retention": "Enter zero, blank or a positive whole number.", "invalid_size": "Enter a whole number from 256 to 5,000 MB."},
-    "abort": {"single_instance_allowed": "Only one Simple Notification Hub instance is allowed.", "already_configured": "Simple Notification Hub is already configured."}
+    "create_entry": {
+      "default": "Simple Notification Hub is ready. Use `simple_notification_hub.send` in automations and scripts. Open Configure to manage or download either log."
+    },
+    "error": {
+      "invalid_retention": "Enter a whole number from 0 to 366.",
+      "invalid_size": "Enter a whole number from 10 to 250 MB.",
+      "invalid_diagnostic_size": "Enter a whole number from 1 to 50 MB."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one Simple Notification Hub instance is allowed.",
+      "already_configured": "Simple Notification Hub is already configured."
+    }
   },
   "options": {
     "step": {
       "init": {
         "title": "Simple Notification Hub",
-        "description": "Manage the local notification log. Removing this integration permanently deletes the log and protection history.",
-        "menu_options": {"settings": "Log settings", "download": "Download notification log", "clear": "Clear notification log", "remove": "Remove integration"}
+        "description": "Manage the Notification Log and Diagnostic Log independently. Removing SNH permanently deletes both logs and protection history.",
+        "menu_options": {
+          "settings": "Log settings",
+          "download_notifications": "Download notification log",
+          "download_diagnostics": "Download diagnostic log",
+          "clear_notifications": "Clear notification log",
+          "clear_diagnostics": "Clear diagnostic log",
+          "remove": "Remove integration"
+        }
       },
       "settings": {
         "title": "Log settings",
-        "description": "Reducing the retention period or maximum storage size may permanently delete older records when you save.",
-        "data": {"retention_hours": "Retention (hours)", "max_size_mb": "Maximum log size (MB)"},
-        "data_description": {"retention_hours": "Enter a whole number. Zero or blank retains records until the size limit is reached.", "max_size_mb": "256–5,000 MB. Space is allocated as needed."}
+        "description": "Reducing the retention or either storage limit may permanently delete older records when you save. Downloads require additional temporary disk space.",
+        "data": {
+          "retention_days": "Notification Log retention (days)",
+          "max_size_mb": "Maximum Notification Log size (MB)",
+          "diagnostic_size_mb": "Maximum Diagnostic Log size (MB)"
+        },
+        "data_description": {
+          "retention_days": "0–366 days. Zero disables time-based expiration.",
+          "max_size_mb": "10–250 MB. Storage is allocated as needed.",
+          "diagnostic_size_mb": "1–50 MB. Oldest entries are removed when the size limit is reached; no time-based expiration."
+        }
       },
-      "download": {"title": "Download notification log", "description": "[Download the notification log as TXT]({download_url}). The link expires in five minutes. It includes all currently stored records. Submit to return to the menu."},
-      "clear": {"title": "Clear notification log", "description": "This permanently deletes all current notification records. The recent runaway protection history remains active. Download records first if needed.", "data": {"confirm": "Confirm permanent deletion"}},
-      "remove": {"title": "Remove Simple Notification Hub", "description": "Removal permanently deletes all notification records and runaway protection history. Download records before confirming. You can uninstall the package in Marketplace afterward.", "data": {"confirm": "Confirm integration removal and log deletion"}}
+      "remove": {
+        "title": "Remove Simple Notification Hub",
+        "description": "Removal permanently deletes both logs and runaway protection history. Download records before confirming. You can uninstall the package in Marketplace afterward.",
+        "data": {
+          "confirm": "Confirm integration removal and log deletion"
+        }
+      },
+      "download_notifications": {
+        "title": "Download notification log",
+        "description": "[Download the notification log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to the menu."
+      },
+      "clear_notifications": {
+        "title": "Clear notification log",
+        "description": "This permanently deletes all current records in this log. The other log and recent runaway protection history are not cleared. Download records first if needed.",
+        "data": {
+          "confirm": "Confirm permanent deletion"
+        }
+      },
+      "download_diagnostics": {
+        "title": "Download diagnostic log",
+        "description": "[Download the diagnostic log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to the menu."
+      },
+      "clear_diagnostics": {
+        "title": "Clear diagnostic log",
+        "description": "This permanently deletes all current records in this log. The other log and recent runaway protection history are not cleared. Download records first if needed.",
+        "data": {
+          "confirm": "Confirm permanent deletion"
+        }
+      }
     },
-    "error": {"invalid_retention": "Enter zero, blank or a positive whole number.", "invalid_size": "Enter a whole number from 256 to 5,000 MB.", "clear_failed": "The log could not be cleared. Check the Home Assistant system log."},
-    "abort": {"log_cleared": "The notification log was cleared.", "removed": "Simple Notification Hub was removed."}
+    "error": {
+      "invalid_retention": "Enter a whole number from 0 to 366.",
+      "invalid_size": "Enter a whole number from 10 to 250 MB.",
+      "invalid_diagnostic_size": "Enter a whole number from 1 to 50 MB.",
+      "clear_failed": "The log could not be cleared. Check the Home Assistant system log."
+    },
+    "abort": {
+      "notifications_cleared": "The Notification Log was cleared.",
+      "diagnostics_cleared": "The Diagnostic Log was cleared.",
+      "removed": "Simple Notification Hub was removed."
+    }
   },
   "services": {
-    "send": {"name": "Send notification", "description": "Submit a text notification to selected Companion App entities and record the result.", "fields": {
-      "title": {"name": "Title", "description": "Single-line notification title (40 Unicode code points)."},
-      "message": {"name": "Message", "description": "Notification body (160 Unicode code points)."}
-    }}
+    "send": {
+      "name": "Send notification",
+      "description": "Submit a text notification to selected Companion App entities and record the result.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "Single-line notification title (40 Unicode code points)."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Notification body (160 Unicode code points)."
+        }
+      }
+    }
   }
 }

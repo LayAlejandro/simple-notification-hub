@@ -11,12 +11,13 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.util import dt as dt_util
 
-from .const import (CONF_RETENTION, CONF_SIZE, DEFAULT_RETENTION, DEFAULT_SIZE, DOMAIN,
-                    DOWNLOAD_PATH, EVENT_RECEIVED, FAILED, INVALID, MESSAGE_LIMIT,
-                    PENDING, SERVICE_SEND, SUBMITTED, TITLE_LIMIT)
-from .model import reserved, truncate
+from .const import (CONF_RETENTION, CONF_SIZE, CONF_DIAGNOSTIC_SIZE, DEFAULT_RETENTION,
+                    DEFAULT_SIZE, DEFAULT_DIAGNOSTIC_SIZE, DOMAIN, DOWNLOAD_PATH,
+                    EVENT_RECEIVED, FAILED, MESSAGE_LIMIT, PENDING, SERVICE_SEND,
+                    SUBMITTED, TITLE_LIMIT, MAX_RETENTION, MAX_SIZE, MIN_SIZE)
+from .model import reserved, single_line, truncate
 from .notification import error_text, resolve, submit
-from .notification_log import LogStore
+from .notification_log import DownloadBusy, LogStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,8 +27,6 @@ def log_path(hass, entry):
 
 
 def source_for(hass, context):
-    # An exact unique state-context match is useful, but not a guaranteed caller ID.
-    # Parent contexts can be shared by several automations; do not guess.
     matches = [s.entity_id for domain in ("automation", "script")
                for s in hass.states.async_all(domain) if s.context.id == context.id]
     return matches[0] if len(matches) == 1 else None
@@ -39,6 +38,9 @@ class Hub:
         self.store = store
         self.closed = False
 
+    async def diagnostic(self, event, details, record=None, dest=None, severity="ERROR"):
+        await self.hass.async_add_executor_job(self.store.diagnostic, event, details, record, dest, severity)
+
     async def send(self, call: ServiceCall):
         if self.closed:
             return
@@ -47,86 +49,90 @@ class Hub:
         now = dt_util.now()
         record = {"id": uuid4().hex, "timestamp": now.isoformat(timespec="seconds"),
                   "epoch": now.timestamp(), "source": source_for(self.hass, call.context),
-                  "context_id": call.context.id, "title": title, "message": message,
-                  "warnings": [], "destinations": []}
+                  "title": title, "message": message, "destinations": []}
+        for key in data.keys() - {"entity_id", "title", "message"}:
+            await self.diagnostic("UNSUPPORTED_PARAMETER", str(key), record, severity="WARNING")
         raw = data.get("entity_id", [])
         if isinstance(raw, str):
             raw = [raw]
-        invalid_target = not isinstance(raw, (list, tuple))
-        if invalid_target:
+        if not isinstance(raw, (list, tuple)):
             raw = []
         unique = set()
-        targets = {}
-        user = await self.hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
         for item in raw:
             if not isinstance(item, str) or not item.strip():
-                record["warnings"].append("Ignored an invalid or empty notification entity")
+                await self.diagnostic("INVALID_DESTINATION", "Ignored an invalid or empty notification entity", record)
                 continue
             entity = item.strip().lower()
             if entity in unique:
-                record["warnings"].append(f"Ignored duplicate destination: {entity}")
+                await self.diagnostic("DUPLICATE_DESTINATION", "Duplicate entity ignored", record, {"entity": entity}, "WARNING")
                 continue
             unique.add(entity)
-            dest = {"entity": entity, "status": PENDING}
-            record["destinations"].append(dest)
+            record["destinations"].append({"entity": entity, "status": PENDING})
+        if not isinstance(title, str) or not title.strip():
+            issue = "Title must be nonempty text"
+        elif not isinstance(message, str) or not message.strip():
+            issue = "Message must be nonempty text"
+        elif not unique:
+            issue = "At least one explicit notification entity is required"
+        elif not single_line(title):
+            issue = "Title must be a single line"
+        else:
+            issue = None
+        if issue:
+            await self.diagnostic("INVALID_REQUEST", issue, record)
+            return
+        if reserved(message):
+            await self.diagnostic("RESERVED_COMMAND", message, record)
+            return
+        record["sent_title"] = truncate(title, TITLE_LIMIT)
+        record["sent_message"] = truncate(message, MESSAGE_LIMIT)
+        if record["sent_title"] != title:
+            await self.diagnostic("TITLE_TRUNCATED", title, record, severity="WARNING")
+        if record["sent_message"] != message:
+            await self.diagnostic("MESSAGE_TRUNCATED", message, record, severity="WARNING")
+        if reserved(record["sent_message"]):
+            await self.diagnostic("RESERVED_COMMAND", "Prepared message is a reserved command", record)
+            return
+        targets = {}
+        user = await self.hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
+        for dest in record["destinations"]:
+            entity = dest["entity"]
             try:
                 if call.context.user_id and (user is None or not user.permissions.check_entity(entity, POLICY_CONTROL)):
                     raise ValueError("Caller does not have permission to control this entity")
                 target = resolve(self.hass, entity)
                 targets[entity] = target
-                dest.update(platform=target.platform, device_id=target.device_id, name=target.name, registration_id=target.entry.data.get("device_id"))
+                dest.update(platform=target.platform, device_id=target.device_id,
+                            registration_id=target.entry.data.get("device_id"))
             except Exception as exc:
-                dest.update(status=FAILED, error=error_text(exc), severity="ERROR")
-        if not isinstance(title, str) or not title.strip():
-            record["cancelled"] = "Title must be nonempty text"
-        elif not isinstance(message, str) or not message.strip():
-            record["cancelled"] = "Message must be nonempty text"
-        elif invalid_target or not record["destinations"]:
-            record["cancelled"] = "At least one explicit notification entity is required"
-        elif any(ch in title for ch in ("\r", "\n", "\u2028", "\u2029", "\x85")):
-            record["cancelled"] = "Title must be a single line"
-        elif reserved(message):
-            record["cancelled"] = "Reserved Companion App notification command"
-        else:
-            record["sent_title"] = truncate(title, TITLE_LIMIT)
-            record["sent_message"] = truncate(message, MESSAGE_LIMIT)
-            if record["sent_title"] != title:
-                record["warnings"].append("Title truncated to 40 Unicode code points")
-            if record["sent_message"] != message:
-                record["warnings"].append("Message truncated to 160 Unicode code points")
-            if reserved(record["sent_message"]):
-                record["cancelled"] = "Prepared message is a reserved Companion App command"
-        # Preserve invalid input in a serializable representation for diagnostics.
-        for key in ("title", "message"):
-            if record[key] is not None and not isinstance(record[key], str):
-                record[key] = repr(record[key])
-        if record.get("cancelled"):
-            for dest in record["destinations"]:
-                dest.update(status=INVALID, severity="ERROR")
-        name = await self.hass.async_add_executor_job(self.store.prepare, record)
-        if record.get("cancelled") or self.closed:
+                dest["status"] = FAILED
+                await self.diagnostic(FAILED, error_text(exc), record, dest)
+        await self.hass.async_add_executor_job(self.store.prepare, record)
+        if self.closed:
             return
 
         async def send_one(dest):
-            if dest["status"] != PENDING:
+            if dest["status"] != PENDING or not dest.get("tag"):
                 return
             tag = dest["tag"]
 
             async def update(status, error=None):
                 if not self.closed:
-                    await self.hass.async_add_executor_job(self.store.result, name, record["id"], tag, status, error)
+                    await self.hass.async_add_executor_job(self.store.result, tag, status, error, record, dest)
 
             async def fallback_failure(error):
                 await update(FAILED, error)
 
             try:
                 await submit(self.hass, targets[dest["entity"]], record["sent_title"], record["sent_message"], tag, fallback_failure)
+            except asyncio.CancelledError:
+                await update(FAILED, "Submission interrupted")
+                raise
             except Exception as exc:
                 await update(FAILED, error_text(exc))
             else:
                 await update(SUBMITTED)
 
-        # Individual destinations are independent. No receipt wait or return data.
         await asyncio.gather(*(send_one(dest) for dest in record["destinations"]))
 
     async def received(self, event):
@@ -137,45 +143,61 @@ class Hub:
         tag = data.get("tag") or (nested.get("tag") if isinstance(nested, dict) else None)
         if not isinstance(tag, str) or not tag.startswith("snh:"):
             return
-        # The unique unpredictable per-destination tag correlates the receipt.
-        # Some clients omit device_id; the tag is sufficient in that case.
         await self.hass.async_add_executor_job(self.store.receipt, tag,
             dt_util.as_local(event.time_fired).isoformat(timespec="seconds"), data.get("device_id"))
 
 
 class DownloadView(HomeAssistantView):
-    url = DOWNLOAD_PATH
+    url = DOWNLOAD_PATH + "/{kind}"
     name = f"api:{DOMAIN}:log"
     requires_auth = True
 
-    async def get(self, request):
+    async def get(self, request, kind):
         user = request.get(KEY_HASS_USER)
         if user is None or not user.is_admin:
             raise web.HTTPForbidden()
+        if kind not in ("notifications", "diagnostics"):
+            raise web.HTTPNotFound()
         hass = request.app[KEY_HASS]
         hub = hass.data.get(DOMAIN)
         if not hub or hub.closed:
             raise web.HTTPNotFound()
+        # Shield the executor task so disconnect during copying cannot leak the slot.
+        future = hass.async_add_executor_job(hub.store.snapshot, kind)
         try:
-            output = await hass.async_add_executor_job(hub.store.snapshot)
-        except Exception:
-            _LOGGER.error("SNH could not create a log download")
-            raise web.HTTPServiceUnavailable(text="Unable to prepare the notification log") from None
+            output = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            def discard(done):
+                if not done.cancelled() and done.exception() is None:
+                    hass.async_add_executor_job(done.result().close)
+            future.add_done_callback(discard)
+            raise
+        except DownloadBusy:
+            raise web.HTTPConflict(text="A log download is already in progress. Try again after it finishes.") from None
+        except Exception as exc:
+            await hub.diagnostic("STORAGE_ERROR", f"Unable to prepare {kind} download: {type(exc).__name__}")
+            raise web.HTTPServiceUnavailable(text="Unable to prepare the log") from None
+        filename = "simple_notification_hub_" + ("notification" if kind == "notifications" else "diagnostic") + "_log.txt"
         response = web.StreamResponse(headers={"Content-Type": "text/plain; charset=utf-8",
-            "Content-Disposition": 'attachment; filename="simple_notification_hub_log.txt"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
         try:
             await response.prepare(request)
             while chunk := await hass.async_add_executor_job(output.read, 262144):
                 await response.write(chunk)
             await response.write_eof()
+        except (ConnectionError, asyncio.CancelledError):
+            # Client disconnects are not submission or storage failures.
+            raise
+        except Exception as exc:
+            await hub.diagnostic("STORAGE_ERROR", f"Unable to stream {kind} download: {type(exc).__name__}")
+            raise
         finally:
-            await hass.async_add_executor_job(output.close)
+            await asyncio.shield(hass.async_add_executor_job(output.close))
         return response
 
 
 def register_send(hass):
-    """Register the notification action without rejecting invalid data before logging."""
     async def handle(call):
         hub = hass.data.get(DOMAIN)
         if not hub or hub.closed:
@@ -183,23 +205,35 @@ def register_send(hass):
             return
         try:
             await hub.send(call)
-        except Exception:
-            _LOGGER.exception("SNH could not process a notification request")
-
-    # Intentionally no strict schema: missing parameters must reach SNH to be logged.
+        except Exception as exc:
+            await hub.diagnostic("INTERNAL_ERROR", error_text(exc))
+            _LOGGER.error("SNH could not process a notification request: %s", type(exc).__name__)
+    # Invalid calls reach SNH for diagnostics instead of strict schema rejection.
     hass.services.async_register(DOMAIN, SERVICE_SEND, handle)
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Register one action and one authenticated download endpoint."""
     register_send(hass)
     hass.http.register_view(DownloadView())
     return True
 
 
+async def async_migrate_entry(hass, entry):
+    """Convert pre-0.2 settings without overwriting manual polling preferences."""
+    if entry.version == 1:
+        options = dict(entry.options)
+        hours = int(options.pop("retention_hours", 48))
+        options[CONF_RETENTION] = min(MAX_RETENTION, (hours + 23) // 24) if hours > 0 else 0
+        options[CONF_SIZE] = min(MAX_SIZE, max(MIN_SIZE, int(options.get(CONF_SIZE, DEFAULT_SIZE))))
+        options[CONF_DIAGNOSTIC_SIZE] = DEFAULT_DIAGNOSTIC_SIZE
+        hass.config_entries.async_update_entry(entry, version=2, options=options)
+    return entry.version == 2
+
+
 async def async_setup_entry(hass, entry):
     options = entry.options
-    store = LogStore(log_path(hass, entry), options.get(CONF_RETENTION, DEFAULT_RETENTION), options.get(CONF_SIZE, DEFAULT_SIZE))
+    store = LogStore(log_path(hass, entry), options.get(CONF_RETENTION, DEFAULT_RETENTION),
+                     options.get(CONF_SIZE, DEFAULT_SIZE), options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE), clock=dt_util.now)
     await hass.async_add_executor_job(store.start)
     hub = Hub(hass, store)
     hass.data[DOMAIN] = hub
@@ -213,11 +247,8 @@ async def async_setup_entry(hass, entry):
 
 async def update_options(hass, entry):
     hub = entry.runtime_data
-    try:
-        await hass.async_add_executor_job(hub.store.configure, entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
-                                          entry.options.get(CONF_SIZE, DEFAULT_SIZE))
-    except Exception:
-        _LOGGER.error("SNH could not apply log cleanup after changing settings")
+    await hass.async_add_executor_job(hub.store.configure, entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
+                                     entry.options.get(CONF_SIZE, DEFAULT_SIZE), entry.options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE))
 
 
 async def async_unload_entry(hass, entry):
@@ -231,7 +262,6 @@ async def async_unload_entry(hass, entry):
 
 
 async def async_remove_entry(hass, entry):
-    """Delete local logs and duplicate history on permanent config-entry removal."""
     try:
         await hass.async_add_executor_job(LogStore.remove, log_path(hass, entry))
     except OSError:

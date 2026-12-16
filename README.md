@@ -9,7 +9,7 @@ Cross-platform notifications with integrated logging for Home Assistant.
 
 Simple Notification Hub (SNH) addresses two common problems when working with Home Assistant notifications: differences in notification implementation across operating systems and the difficulty of tracing notification activity when troubleshooting automations and scripts.
 
-SNH simplifies notification delivery by providing a single, consistent action for Android, iOS and iPadOS Companion App devices while maintaining an independent, persistent notification log. Automations supply the title, message and destinations, and SNH takes care of platform-specific submission and logging.
+SNH simplifies notification delivery by providing a single, consistent action for Android, iOS and iPadOS Companion App devices while maintaining independent, persistent notification and diagnostic logs. Automations supply the title, message and destinations, and SNH takes care of platform-specific submission and logging.
 
 Simplicity is the project's fundamental design principle. SNH is not intended to become a comprehensive monitoring, event management or alert management platform. Its purpose is to simplify sending notifications and make notification activity traceable, while leaving automation logic and decision-making to Home Assistant.
 
@@ -20,8 +20,9 @@ Simplicity is the project's fundamental design principle. SNH is not intended to
 - Unicode text, multiline messages and automatic length adjustment.
 - Independent destination results and best-effort asynchronous receipt recording.
 - Duplicate notification and runaway automation protection.
-- Configurable log retention and storage limits with automatic rotation.
-- Downloadable text log and log management through the integration configuration.
+- Independent Notification and Diagnostic Logs with configurable storage limits and automatic rotation.
+- Configurable Notification Log retention.
+- Downloadable text logs and independent log management through the integration configuration.
 - Local storage with no additional account, service or Python package.
 
 ## Installation

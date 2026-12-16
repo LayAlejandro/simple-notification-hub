@@ -1,7 +1,9 @@
-"""Standalone tests for text handling, duplicate protection and log persistence."""
+"""Standalone regression tests for text, protection and both rotating logs."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import importlib
+import json
 from pathlib import Path
 import tempfile
 import time
@@ -11,21 +13,22 @@ from unittest.mock import patch
 from uuid import uuid4
 import sys
 
-# Load the pure modules without importing the Home Assistant integration entry point.
 PACKAGE = "snh_test_modules"
 module = types.ModuleType(PACKAGE)
 module.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components" / "simple_notification_hub")]
 sys.modules[PACKAGE] = module
 const = importlib.import_module(PACKAGE + ".const")
 model = importlib.import_module(PACKAGE + ".model")
-LogStore = importlib.import_module(PACKAGE + ".notification_log").LogStore
+storage = importlib.import_module(PACKAGE + ".notification_log")
+LogStore = storage.LogStore
 
 
 def record(epoch=None, title="Door open", message="Door remains open.", targets=("notify.phone",)):
     epoch = time.time() if epoch is None else epoch
     return {"id": uuid4().hex, "timestamp": datetime.fromtimestamp(epoch, timezone.utc).isoformat(),
-            "epoch": epoch, "title": title, "message": message, "warnings": [],
-            "destinations": [{"entity": entity, "status": const.PENDING, "device_id": "device-a"} for entity in targets]}
+            "epoch": epoch, "title": title, "message": message,
+            "sent_title": model.truncate(title, 40), "sent_message": model.truncate(message, 160),
+            "destinations": [{"entity": entity, "status": const.PENDING, "device_id": "device-a", "platform": "Android"} for entity in targets]}
 
 
 class TextTests(unittest.TestCase):
@@ -36,71 +39,107 @@ class TextTests(unittest.TestCase):
         self.assertEqual(len("⚠️"), 2)
         self.assertEqual(len("👨‍👩‍👧‍👦"), 7)
 
-    def test_protection_windows_and_suppressed_count(self):
+    def test_protection_windows(self):
         state = []
         for timestamp, expected in [(1000, None), (1020, const.DUPLICATE), (1040, const.RUNAWAY), (1280, const.RUNAWAY), (1580, None)]:
             outcome, state = model.protection(state, timestamp)
             self.assertEqual(outcome, expected)
-        self.assertEqual(model.protection([1000], 1060)[0], None)
-        self.assertEqual(model.protection([1000, 1060], 1300)[0], None)
+        self.assertIsNone(model.protection([1000], 1060)[0])
+        self.assertIsNone(model.protection([1000, 1060], 1300)[0])
         self.assertNotEqual(model.fingerprint("A", "B", "notify.a"), model.fingerprint("A", "B", "notify.b"))
         self.assertNotEqual(model.fingerprint("A", "B", "notify.a"), model.fingerprint("A", "b", "notify.a"))
 
     def test_commands(self):
-        for command in ("command_webview", "request_location_update", "clear_notification", "TTS"):
+        for command in ("command_webview", "request_location_update", "clear_notification", "TTS", "kiosk_reload", "kiosk_hide_camera", "kiosk_default"):
             self.assertTrue(model.reserved(command))
         self.assertFalse(model.reserved("Please request_location_update later."))
+
+    def test_single_line(self):
+        for sep in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            self.assertFalse(model.single_line("A" + sep + "B"))
+        self.assertTrue(model.single_line("A B"))
 
 
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "snh"
-        self.store = LogStore(self.path, 0, 256)
+        self.store = LogStore(self.path, 0, 10, 1)
         self.store.start()
 
     def tearDown(self):
         self.store.close()
         self.tmp.cleanup()
 
-    def text(self):
-        with self.store.snapshot() as f:
-            return f.read().decode()
+    def text(self, kind="notifications"):
+        with self.store.snapshot(kind) as snapshot:
+            return b"".join(iter(lambda: snapshot.read(8192), b"")).decode()
 
-    def test_receipt_before_submission_result_and_clear(self):
+    def send(self, item):
+        self.store.prepare(item)
+        for dest in item["destinations"]:
+            if dest["status"] == const.PENDING:
+                self.store.result(dest["tag"], const.SUBMITTED)
+        return item["destinations"][0].get("tag")
+
+    def test_only_successes_and_independent_diagnostics(self):
+        item = record(targets=("notify.a", "notify.b"), title="X" * 45)
+        self.store.prepare(item)
+        a, b = [d["tag"] for d in item["destinations"]]
+        self.assertNotIn(item["id"], self.text())
+        self.store.diagnostic("TITLE_TRUNCATED", item["title"], item, severity="WARNING")
+        self.store.result(a, const.SUBMITTED)
+        self.store.result(b, const.FAILED, "network failure")
+        notification, diagnostic = self.text(), self.text("diagnostics")
+        self.assertIn("X" * 39 + "…", notification)
+        self.assertNotIn("X" * 45, notification)
+        self.assertIn("notify.a", notification)
+        self.assertNotIn("notify.b", notification)
+        self.assertIn("notify.b", diagnostic)
+        self.assertIn("network failure", diagnostic)
+        self.assertIn("X" * 45, diagnostic)
+
+    def test_receipt_before_result_and_clear(self):
         item = record()
-        segment = self.store.prepare(item)
+        self.store.prepare(item)
         tag = item["destinations"][0]["tag"]
         self.assertLessEqual(len(tag), 64)
-        self.store.receipt(tag, "wrong device", "device-b")
-        self.assertNotIn("wrong device", self.text())
-        self.store.receipt(tag, "2026-12-14T01:00:01-06:00", "device-a")
-        self.store.result(segment, item["id"], tag, const.SUBMITTED)
+        self.store.receipt(tag, "wrong", "device-b")
+        self.store.receipt(tag, "correct", "device-a")
+        self.store.result(tag, const.SUBMITTED)
         self.assertIn(const.RECEIVED, self.text())
-        self.assertIn("2026-12-14T01:00:01-06:00", self.text())
-        self.store.receipt(tag, "second receipt", "device-a")
-        self.assertNotIn("second receipt", self.text())
-        self.store.clear()
-        self.store.receipt(tag, "late receipt", "device-a")
-        self.store.result(segment, item["id"], tag, const.SUBMITTED)
+        self.assertIn("correct", self.text())
+        self.store.receipt(tag, "second", "device-a")
+        self.assertNotIn("Receipt timestamp: second", self.text())
+        self.store.clear("notifications")
+        self.store.receipt(tag, "late", "device-a")
         self.assertNotIn(item["id"], self.text())
 
-    def test_failure_not_overwritten_by_earlier_submission(self):
+    def test_failure_after_submission_and_receipt(self):
         item = record()
-        segment = self.store.prepare(item)
-        tag = item["destinations"][0]["tag"]
-        self.store.result(segment, item["id"], tag, const.FAILED, "failure")
-        self.store.result(segment, item["id"], tag, const.SUBMITTED)
-        text = self.text()
-        self.assertIn(const.FAILED, text)
-        self.assertIn("failure", text)
+        tag = self.send(item)
+        self.store.result(tag, const.FAILED, "fallback failed", item, item["destinations"][0])
+        self.assertNotIn(item["id"], self.text())
+        self.assertIn("fallback failed", self.text("diagnostics"))
+        other = record(title="Other")
+        tag = self.send(other)
+        self.store.receipt(tag, "confirmed", "device-a")
+        self.store.result(tag, const.FAILED, "late error", other, other["destinations"][0])
+        self.assertIn(const.RECEIVED, self.text())
+        self.assertIn("late error", self.text("diagnostics"))
 
-    def test_protection_persists_and_per_destination(self):
+    def test_clear_during_submission_does_not_recreate(self):
+        item = record()
+        self.store.prepare(item)
+        self.store.clear("notifications")
+        self.store.result(item["destinations"][0]["tag"], const.SUBMITTED)
+        self.assertNotIn(item["id"], self.text())
+
+    def test_protection_persists_and_independent_destinations(self):
         now = time.time()
-        a = record(now)
-        self.store.prepare(a, now)
+        self.store.prepare(record(now), now)
         self.store.close()
-        self.store = LogStore(self.path, 0, 256)
+        self.store = LogStore(self.path, 0, 10, 1)
         self.store.start()
         b = record(now + 10, targets=("notify.phone", "notify.other"))
         self.store.prepare(b, now + 10)
@@ -108,7 +147,6 @@ class StoreTests(unittest.TestCase):
         c = record(now + 20)
         self.store.prepare(c, now + 20)
         self.assertEqual(c["destinations"][0]["status"], const.RUNAWAY)
-        self.assertIn(const.INTERRUPTED, self.text())
 
     def test_simultaneous_reservations(self):
         now = time.time()
@@ -119,42 +157,113 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(outcomes.count(const.PENDING), 1)
         self.assertEqual(outcomes.count(const.DUPLICATE), 1)
         self.assertEqual(outcomes.count(const.RUNAWAY), 10)
-        snapshot = self.text()
-        for item in items:
-            self.assertIn(item["id"], snapshot)
+        self.assertEqual(self.text("diagnostics").count("Event: SUPPRESSED_RUNAWAY"), 10)
 
-    def test_download_does_not_clean_and_is_consistent(self):
+    def test_storage_recovery_merges_reservations_without_double_counting(self):
+        original = storage.database
+
+        @contextmanager
+        def failing(path, **kwargs):
+            if path.name == "protection.sqlite3":
+                raise OSError("disk unavailable")
+            with original(path, **kwargs) as con:
+                yield con
         now = time.time()
-        first = record(now - 7200)
-        self.store.prepare(first, now - 7200)
-        # Change in-memory setting only to simulate time passing before cleanup.
-        self.store.retention = 1
-        snapshot = self.store.snapshot()
-        self.assertIn(first["id"], snapshot.read().decode())
-        new = record(now, title="New notification")
-        self.store.prepare(new, now)
-        self.assertNotIn(first["id"], self.text())
+        a = record(now)
+        with patch.object(storage, "database", failing), self.assertLogs(level="ERROR"):
+            self.store.prepare(a, now)
+        self.assertEqual(a["destinations"][0]["status"], const.PENDING)
+        b = record(now + 1)
+        self.store.prepare(b, now + 1)
+        self.assertEqual(b["destinations"][0]["status"], const.DUPLICATE)
+        c = record(now + 2)
+        self.store.prepare(c, now + 2)
+        self.assertEqual(c["destinations"][0]["status"], const.RUNAWAY)
+
+    def test_storage_failure_still_prepares_eligible_send(self):
+        item = record()
+        with patch.object(self.store.notifications, "_ready", side_effect=OSError("disk unavailable")), self.assertLogs(level="ERROR"):
+            self.store.prepare(item)
+            self.store.result(item["destinations"][0]["tag"], const.SUBMITTED)
+        self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+        self.assertIn("STORAGE_ERROR", self.text("diagnostics"))
+
+    def test_housekeeping_and_global_download_lock(self):
+        first = record(time.time() - 172800)
+        self.send(first)
+        self.store.notifications.days = 1
+        self.store.diagnostic("TEST", "diagnostic entry", first)
+        with self.store.snapshot("notifications") as snap:
+            with self.assertRaises(storage.DownloadBusy):
+                self.store.snapshot("diagnostics")
+            self.assertNotIn(first["id"], snap.read().decode())
+            newer = record(title="New")
+            self.send(newer)
+            self.assertNotIn(newer["id"], snap.read().decode())
+        self.assertIn(newer["id"], self.text())
+        self.assertIn("diagnostic entry", self.text("diagnostics"))
+        self.assertFalse(list((self.path / "temporary").iterdir()))
+
+    def test_snapshot_copy_survives_clear(self):
+        item = record()
+        self.send(item)
+        with self.store.snapshot("notifications") as snap:
+            self.store.clear("notifications")
+            self.assertIn(item["id"], snap.read().decode())
+        self.assertNotIn(item["id"], self.text())
+
+    def test_failed_snapshot_releases_global_slot(self):
+        with patch.object(self.store.notifications, "copy", side_effect=OSError("copy failed")):
+            with self.assertRaises(OSError):
+                self.store.snapshot("notifications")
+        self.assertIn("Diagnostic", self.text("diagnostics"))
+
+    def test_corrupted_segment_isolated_on_start(self):
+        old = record(title="Healthy")
+        self.send(old)
+        corrupt = self.path / "notifications" / "seg-99999999999999999999-aaaaaaaaaaaa.sqlite3"
+        corrupt.write_bytes(b"not a database")
+        self.store.close()
+        self.store = LogStore(self.path, 0, 10, 1)
+        with self.assertLogs(level="ERROR"):
+            self.store.start()
+        self.assertTrue(list((corrupt.parent / "quarantine").iterdir()))
+        new = record(title="New")
+        self.send(new)
+        self.assertIn(old["id"], self.text())
         self.assertIn(new["id"], self.text())
-        snapshot.seek(0)
-        self.assertIn(first["id"], snapshot.read().decode())
-        snapshot.close()
+        self.assertIn("damaged segment", self.text("diagnostics"))
 
-    def test_rotation_removes_oldest_segments(self):
-        self.store.max_bytes = 260_000  # Small test-only cap.
-        first = record(title="First", message="a" * 100_000)
-        self.store.prepare(first)
-        for i in range(6):
-            latest = record(title=f"Latest {i}", message="b" * 100_000)
-            self.store.prepare(latest)
-        retained = self.text()
-        self.assertNotIn(first["id"], retained)
-        self.assertIn(latest["id"], retained)
-        self.assertLessEqual(sum(p.stat().st_size for p in self.store._segments()), self.store.max_bytes)
+    def test_diagnostic_rotation_no_entry_count_limit(self):
+        for i in range(55):
+            self.store.diagnostic("TEST", f"entry {i}")
+        self.assertEqual(self.text("diagnostics").count("Event: TEST"), 55)
+        for i in range(12):
+            self.store.diagnostic("LARGE", f"large {i}: " + "x" * 100_000)
+        self.assertLessEqual(sum(p.stat().st_size for p in self.store.diagnostics.segments), 1_000_000)
+        self.assertNotIn("Details: entry 0\n", self.text("diagnostics"))
+        self.assertIn("large 11:", self.text("diagnostics"))
 
-    def test_clear_preserves_protection_and_removal_deletes_all(self):
+    def test_notification_rotation(self):
+        self.store.notifications.max_bytes = 100_000  # Small test cap, not a user setting.
+        first = record(title="First")
+        self.send(first)
+        for i in range(110):
+            latest = record(title=f"Latest {i}")
+            self.send(latest)
+        self.assertNotIn(first["id"], self.text())
+        self.assertIn(latest["id"], self.text())
+        self.assertLessEqual(sum(p.stat().st_size for p in self.store.notifications.segments), 100_000)
+
+    def test_clear_independently_and_remove(self):
         now = time.time()
-        self.store.prepare(record(now), now)
-        self.store.clear()
+        item = record(now)
+        self.send(item)
+        self.store.diagnostic("TEST", "diagnostic entry")
+        self.store.clear("diagnostics")
+        self.assertIn(item["id"], self.text())
+        self.assertNotIn("diagnostic entry", self.text("diagnostics"))
+        self.store.clear("notifications")
         second = record(now + 1)
         self.store.prepare(second, now + 1)
         self.assertEqual(second["destinations"][0]["status"], const.DUPLICATE)
@@ -162,17 +271,29 @@ class StoreTests(unittest.TestCase):
         self.store.remove(self.path)
         self.assertFalse(self.path.exists())
 
-    def test_storage_failure_uses_in_memory_protection(self):
-        now = time.time()
-        with patch.object(self.store, "_ready", side_effect=OSError("disk unavailable")):
-            with self.assertLogs(level="ERROR"):
-                a = record(now)
-                self.assertIsNone(self.store.prepare(a, now))
-                self.assertEqual(a["destinations"][0]["status"], const.PENDING)
-                self.assertTrue(a["destinations"][0]["tag"].startswith("snh:unlogged:"))
-                b = record(now + 1)
-                self.store.prepare(b, now + 1)
-                self.assertEqual(b["destinations"][0]["status"], const.DUPLICATE)
+    def test_legacy_log_import(self):
+        item = record(title="X" * 45, targets=("notify.a", "notify.b"))
+        item["destinations"][0].update(status=const.SUBMITTED, tag="snh:legacy:abc:123")
+        item["destinations"][1].update(status=const.FAILED, error="old failure")
+        item["warnings"] = ["Title truncated to 40 Unicode code points"]
+        path = self.path / "seg-00000000000000000001-aaaaaaaaaaaa.sqlite3"
+        with storage.database(path) as con:
+            con.execute("CREATE TABLE records (id TEXT PRIMARY KEY, ts REAL, pending INTEGER, data TEXT)")
+            con.execute("INSERT INTO records VALUES (?,?,?,?)", (item["id"], item["epoch"], 0, json.dumps(item)))
+        self.store.start()
+        self.assertFalse(path.exists())
+        self.assertIn("X" * 39 + "…", self.text())
+        self.assertNotIn("notify.b", self.text())
+        self.assertIn("old failure", self.text("diagnostics"))
+        self.assertIn("X" * 45, self.text("diagnostics"))
+        self.store.receipt("snh:legacy:abc:123", "received", "device-a")
+        self.assertIn(const.RECEIVED, self.text())
+
+    def test_diagnostic_uses_configured_clock(self):
+        from datetime import timedelta
+        self.store.clock = lambda: datetime(2026, 12, 16, 9, 30, tzinfo=timezone(timedelta(hours=-6)))
+        self.store.diagnostic("TEST", "clock")
+        self.assertIn("2026-12-16T09:30:00-06:00", self.text("diagnostics"))
 
 
 if __name__ == "__main__":

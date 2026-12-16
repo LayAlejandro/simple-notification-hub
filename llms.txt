@@ -1,8 +1,8 @@
 # Simple Notification Hub
 
-> Simple Notification Hub (SNH) provides a unified text notification action for Android, iOS and iPadOS Companion App devices in Home Assistant, with persistent notification logging.
+> Simple Notification Hub (SNH) provides a unified text notification action for Android, iOS and iPadOS Companion App devices in Home Assistant, with independent, persistent notification and diagnostic logs.
 
-Current reference version: v.0.1.1 (Chismocita). Home Assistant Core 2026.12.0 or later is required. This model-independent index is for AI-assisted product usage, including generating Home Assistant automations and scripts. Use the documented public interface only; do not assume additional parameters or capabilities.
+Current reference version: v.0.2.0 (Chismocita). Home Assistant Core 2026.12.0 or later is required. This model-independent index is for AI-assisted product usage, including generating Home Assistant automations and scripts. Use the documented public interface only; do not assume additional parameters or capabilities.
 
 ## AI usage reference
 

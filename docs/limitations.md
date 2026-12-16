@@ -16,7 +16,7 @@ SNH targets the supported versions listed in the [installation guide](installati
 
 ## Calling automations and runaway protection
 
-SNH records submission errors; it does not handle or correct them. The calling automation must not assume a response, delivery confirmation or successful notification. Perform essential operations before invoking SNH. For example, stop a pump and reset its timer before submitting the notification. Errors reported by Home Assistant before the action runs are outside SNH's control. If local logging fails, SNH still attempts eligible submissions and reports the logging problem to the Home Assistant system log.
+SNH records submission errors; it does not handle or correct them. The calling automation must not assume a response, delivery confirmation or successful notification. Perform essential operations before invoking SNH. For example, stop a pump and reset its timer before submitting the notification. Errors reported by Home Assistant before the action runs are outside SNH's control. If local logging fails, SNH still attempts eligible submissions and reports the logging problem to the Diagnostic Log when available and the Home Assistant system log.
 
 Identical requests may be suppressed by [runaway automation protection](technical-reference.md#runaway-automation-protection). Take this into account when designing recurring alerts. SNH does not decide whether an event is important, select recipients, translate text, schedule notifications or analyze the automation that generates them. It is not intended to be a sole life-safety notification mechanism.
 
@@ -24,10 +24,18 @@ Identical requests may be suppressed by [runaway automation protection](technica
 
 The user is solely responsible for the text and recipients submitted through Simple Notification Hub. SNH does not perform security or privacy checks on the notification content, identify personally identifiable information (PII), censor, anonymize, blank out, redact or delete sensitive information from that content. Normal input validation, length limits and rejection of reserved device commands are technical requirements, not security screening of the message.
 
-Original notification content, including information that is truncated before submission, is retained locally according to the configured log limits. The existing Home Assistant notification mechanisms transmit the prepared text. Users are responsible for the appropriateness of the information they send and for securing their Home Assistant installation, notification permissions, logs, downloaded copies and backups. SNH does not add telemetry or an independent cloud service. Log download requires an authenticated Home Assistant administrator; the short-lived signed download link should not be shared.
+Transmitted text is retained in the Notification Log; original values of truncated fields and relevant warning or error details are retained in the Diagnostic Log, subject to the configured log limits. The existing Home Assistant notification mechanisms transmit the prepared text. Users are responsible for the appropriateness of the information they send and for securing their Home Assistant installation, notification permissions, logs, downloaded copies and backups. SNH does not add telemetry or an independent cloud service. Log download requires an authenticated Home Assistant administrator; the short-lived signed download link should not be shared.
 
 ## Disk space and backups
 
-The configured log size is a maximum, not preallocated storage. Ensure sufficient free disk space for local log segments, SQLite transaction files, the recent protection history, and temporary TXT export snapshots. A download may require additional disk space comparable to or larger than the retained records and may temporarily delay log writes while the snapshot is prepared. Very large individual records that cannot fit in the configured storage capacity cannot be retained; SNH reports the storage problem and continues eligible submissions. File-system errors can prevent complete logging or deletion.
+The configured sizes are maximums, not preallocated storage. Both logs use local storage and rotate oldest records first. Downloads run housekeeping and then prepare a consistent copy of the selected log, requiring additional free space approximately equal to its retained size. Copy preparation can briefly delay access to that log; conversion and streaming use the copy. Only one download can run at a time. The server does not need another complete TXT file.
 
-Home Assistant backups may include SNH's local data and can grow with the log. Retention cleanup occurs on the events documented in the [technical reference](technical-reference.md#log-records), not continuously. Clearing or removing the log does not delete copies already downloaded or retained in backups. Removing the integration deletes its local log and protection history; download records first.
+| Storage requirement | Default settings | Maximum settings |
+| --- | ---: | ---: |
+| Combined active log capacity | 60 MB | 300 MB |
+| Largest temporary download copy | 50 MB | 250 MB |
+| Combined estimate | 110 MB | 550 MB |
+
+Allow additional space for database transaction overhead, recent protection history, backups and any isolated damaged files. A single unusually large diagnostic value may be shortened if it cannot fit its configured log capacity. File-system failures can prevent complete logging, rotation, downloads or deletion. SNH does not guarantee notification delivery or uninterrupted storage.
+
+Home Assistant backups may include SNH's local data and can grow with the logs. Retention cleanup runs on the events documented in the [technical reference](technical-reference.md#configuration-and-log-management), not continuously. Clearing or removing logs does not delete copies already downloaded or retained in backups. Removing the integration deletes both local logs and protection history; download records first.

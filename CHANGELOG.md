@@ -1,5 +1,15 @@
 # Changelog
 
+## v.0.2.0 — Chismocita
+
+- Separated successfully submitted notifications from diagnostic warnings and errors in independently managed rolling logs.
+- Reduced log storage limits, changed Notification Log retention to days and added independent diagnostic capacity settings.
+- Added consistent temporary snapshots, pre-download housekeeping and a single active download restriction.
+- Corrected reserved command and title validation, unsupported input diagnostics, protection history recovery and corrupted segment isolation.
+- Reduced unnecessary storage operations and improved unexpected error diagnostics.
+- Updated initial setup, log management, installation instructions and both functional references.
+- Expanded regression tests, corrected the workflow Python baseline and restored `.gitignore`.
+
 ## v.0.1.1 — Chismocita
 
 - Expanded the human-readable technical reference with comprehensive functional specifications.

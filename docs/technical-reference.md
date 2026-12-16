@@ -1,8 +1,8 @@
 # Technical reference
 
-Version: v.0.1.1 (Chismocita)
+Version: v.0.2.0 (Chismocita)
 
-Simple Notification Hub (SNH) provides a single Home Assistant action for text notifications to Android, iOS and iPadOS Companion App devices and maintains an independent, persistent notification log. The calling automation or script determines the content, recipients, language, timing and conditions.
+Simple Notification Hub (SNH) provides a single Home Assistant action for text notifications to Android, iOS and iPadOS Companion App devices and maintains separate persistent Notification and Diagnostic Logs. The calling automation or script determines the content, recipients, language, timing and conditions.
 
 ## Requirements
 
@@ -29,15 +29,15 @@ Action: `simple_notification_hub.send`
 | `title` | `data` | String | Yes | Nonblank single-line Unicode text; maximum 40 transmitted code points |
 | `message` | `data` | String | Yes | Nonblank Unicode text; line breaks allowed; maximum 160 transmitted code points |
 
-Select notification entities, not persons, device trackers, devices, areas or groups. SNH identifies each supported platform automatically. Entity IDs are normalized to lowercase with surrounding whitespace removed. The caller must have permission to control the selected entities. Invalid or unsupported individual destinations fail independently of other eligible destinations. Duplicate destinations are ignored and logged as a warning.
+Select notification entities, not persons, device trackers, devices, areas or groups. SNH identifies each supported platform automatically. Entity IDs are normalized to lowercase with surrounding whitespace removed. The caller must have permission to control the selected entities. Invalid or unsupported individual destinations fail independently of other eligible destinations. Duplicate destinations are ignored and recorded as a warning in the Diagnostic Log.
 
-Home Assistant resolves templates before calling SNH. SNH receives decoded text without translating or interpreting it. The supported interface consists only of the three inputs listed above; URL, priority, attachments, action buttons and provider-specific parameters are not supported.
+Home Assistant resolves templates before calling SNH. SNH receives decoded text without translating or interpreting it. The supported interface consists only of the three inputs listed above; URL, priority, attachments, action buttons and provider-specific parameters are not supported. Extra input fields that reach SNH are ignored and their names are recorded in the Diagnostic Log; valid inputs continue to be processed.
 
 | Input condition | Outcome |
 | --- | --- |
 | Missing, non-string, empty or whitespace-only title or message | Cancel submission and log the issue |
 | Missing or invalid destination collection, or no usable entity identifiers | Cancel submission and log the issue |
-| Empty or non-string item in a destination list | Ignore the item and log a warning |
+| Empty or non-string item in a destination list | Ignore the item and record an error in the Diagnostic Log |
 | Title containing a line separator | Cancel submission and log the issue |
 | Reserved Companion App command | Cancel submission and log the issue |
 | Title exceeds 40 code points | Transmit first 39 code points followed by `…`; log truncation |
@@ -51,7 +51,7 @@ SNH returns no action response. Do not specify `response_variable` or assume tha
 
 ### Text composition
 
-Truncation counts decoded Unicode code points, not UTF-8 bytes or displayed glyphs. YAML structural indentation and surrounding quotation marks do not count. Intentional spaces and decoded line breaks count. Use double-quoted YAML strings for predictable formatting; other valid YAML string styles and the visual action editor also work. The ellipsis (`…`, U+2026) counts as one code point and is included in the transmitted limit. The log retains original and prepared text when they differ.
+Truncation counts decoded Unicode code points, not UTF-8 bytes or displayed glyphs. YAML structural indentation and surrounding quotation marks do not count. Intentional spaces and decoded line breaks count. Use double-quoted YAML strings for predictable formatting; other valid YAML string styles and the visual action editor also work. The ellipsis (`…`, U+2026) counts as one code point and is included in the transmitted limit. The Notification Log retains only the submitted title and message. The Diagnostic Log records the original value of a truncated field.
 
 | YAML text within double quotes | Decoded result | Unicode code points |
 | --- | --- | ---: |
@@ -75,7 +75,7 @@ Accented characters, symbols and emojis can appear directly in text. Composite e
 
 ### Reserved commands
 
-SNH rejects messages beginning with `command_` and the exact reserved values `request_location_update`, `clear_badge`, `clear_notification`, `update_complications`, `update_widgets`, `kiosk_show_screensaver`, `remove_channel` and `TTS`. Matching is case-sensitive and applies to both the original and prepared message. Use the appropriate native Home Assistant notification action for Companion App commands.
+SNH rejects messages beginning with `command_` or `kiosk_` and the exact reserved values `request_location_update`, `clear_badge`, `clear_notification`, `update_complications`, `update_widgets`, `remove_channel` and `TTS`. Matching is case-sensitive and applies to both the original and prepared message. Use the appropriate native Home Assistant notification action for Companion App commands.
 
 ## Runaway automation protection
 
@@ -87,7 +87,7 @@ Protection operates per destination and compares the original title and message 
 | Identical request in preceding 60 seconds | Suppress submission; log a warning |
 | Third or subsequent identical request in rolling 300 seconds | Suppress submission; log an error |
 
-The five-minute rule takes precedence. Suppressed requests count toward both windows. The current request is included in the five-minute count; an earlier request exactly 60 or 300 seconds old falls outside the corresponding window. A different destination is evaluated independently. Invalid or unsupported destinations and cancelled requests do not reserve a send slot. Recent protection history persists across restarts when local storage is available; it is independent of notification log clearing and retention. If history cannot be written, in-memory protection continues on a best-effort basis.
+The five-minute rule takes precedence. Suppressed requests count toward both windows. The current request is included in the five-minute count; an earlier request exactly 60 or 300 seconds old falls outside the corresponding window. A different destination is evaluated independently. Invalid or unsupported destinations and cancelled requests do not reserve a send slot. Recent protection history persists across restarts when local storage is available; it is independent of notification log clearing and retention. If history cannot be written, in-memory protection continues on a best-effort basis; recent reservations are reconciled when storage becomes available.
 
 The windows are fixed in this version.
 
@@ -95,79 +95,70 @@ The windows are fixed in this version.
 
 Each valid, unsuppressed destination is processed independently. SNH requests a receipt for each submitted notification and records matching receipt events asynchronously while the corresponding log record exists. Receipt availability depends on the Companion App and transport. SNH does not wait for receipts, poll for them or impose receipt timeouts. A missing receipt leaves the recorded submission status unchanged. A receipt arriving after the associated record is removed is ignored. A receipt confirms Companion App processing, not display or reading.
 
-A matching receipt can update an earlier submission status while retaining reported errors. Some underlying transport failures may not be visible to SNH. If local logging fails, SNH still attempts eligible submissions and reports the logging error through the Home Assistant system log.
+A matching receipt can update a submitted destination. If a later transport error is reported, the unconfirmed submission is removed from the Notification Log and the error is recorded in the Diagnostic Log. An already confirmed receipt is retained. Some underlying transport failures may not be visible to SNH. If local logging fails, SNH still attempts eligible submissions and reports the logging error through the Diagnostic Log when available and the Home Assistant system log.
 
 ## Configuration and log management
 
-Open **Settings > Devices & services > Simple Notification Hub > Configure**. An administrator account is required for configuration and log management.
+Open **Settings > Devices & services > Simple Notification Hub > Configure**. Administrator access is required for configuration and log downloads.
 
-| Setting | Type | Default | Accepted values |
-| --- | --- | ---: | --- |
-| Retention (hours) | Whole number or blank | 48 | Zero or greater; zero or blank disables time-based expiration |
-| Maximum log size (MB) | Whole number | 1,000 | 256–5,000 |
+| Setting | Type | Default | Minimum | Maximum |
+| --- | --- | ---: | ---: | ---: |
+| Notification Log retention (days) | Whole number | 7 | 0 | 366 |
+| Maximum Notification Log size (MB) | Whole number | 50 | 10 | 250 |
+| Maximum Diagnostic Log size (MB) | Whole number | 10 | 1 | 50 |
 
-Retention has no configured upper input limit. One MB equals 1,000,000 bytes. The size limit always applies, including when time-based expiration is disabled. Space is allocated as needed rather than reserved. Very large records that cannot fit in the configured capacity may not be retained; eligible submissions continue. Reducing either limit may permanently delete older records. Leave sufficient disk space for logs, temporary exports and backups; see [disk space and backups](limitations.md#disk-space-and-backups).
+Zero days disables time-based expiration. A day is 24 hours; age is calculated from the stored timestamp. The Notification Log has both a time-based limit (unless disabled) and a size limit. The Diagnostic Log has only a size limit, with no time-based expiration or entry-count restriction. One MB equals 1,000,000 bytes. Space is allocated on demand. Reducing a limit may permanently delete older records.
+
+Both logs rotate oldest records first under size pressure. Rotation may remove extra older records. Corrupted storage segments are isolated where possible so unaffected records remain available; damaged files may occupy additional space until cleared or removed. Housekeeping runs at startup, when eligible notification requests are processed (Notification Log), as diagnostic events are added (Diagnostic Log), when limits change and before downloading the selected log. Size limits also apply when records are written or updated. There is no scheduled cleanup task.
 
 | Operation | Behavior |
 | --- | --- |
-| Download notification log | Exports all records currently retained, including expired records not yet removed, as `simple_notification_hub_log.txt` (UTF-8); link expires after five minutes; authenticated administrator access required; no retention cleanup |
-| Clear notification log | Confirmation required; permanently deletes retained log records; recent runaway protection history remains |
-| Remove integration | SNH removal option requires confirmation; permanently deletes the local log and protection history; downloaded files and backups are unaffected |
+| Download notification log | UTF-8 TXT: `simple_notification_hub_notification_log.txt` |
+| Download diagnostic log | UTF-8 TXT: `simple_notification_hub_diagnostic_log.txt` |
+| Clear notification log | Confirmation required; permanently deletes Notification Log records and leaves Diagnostic Log and protection history intact |
+| Clear diagnostic log | Confirmation required; permanently deletes Diagnostic Log records and leaves Notification Log and protection history intact |
+| Remove integration | Confirmation through SNH removal option; deletes both logs, temporary files and protection history |
 
-Download records before removal if they need to be retained. Reinstallation starts with an empty log and default settings. Native Home Assistant removal also deletes the data but may not display the SNH-specific warning. See the [user guide](user-guide.md#manage-the-notification-log) for usage instructions and the [installation guide](installation.md#remove-the-integration) for removal.
+Both downloads perform housekeeping before preparing a consistent snapshot of the selected log. Only one download across both logs may be active at a time. A concurrent request is rejected until the active download completes or is cancelled. Links expire after five minutes; authenticated administrator access is required. Downloaded contents reflect the snapshot, not subsequent writes or receipt updates. Downloads require temporary free space for the selected log in addition to normal log storage; see [disk space and backups](limitations.md#disk-space-and-backups).
+
+Previously downloaded files and backups are unaffected by clearing or removal. Native Home Assistant removal also deletes the data but may not display the SNH-specific warning. Reinstallation starts with empty logs and default settings. See the [user guide](user-guide.md#manage-the-logs) and [installation guide](installation.md#remove-the-integration).
 
 ## Log records
 
-The local log stores one record per action request with destination-specific results. Each record contains a unique request ID, Home Assistant local processing timestamp with UTC offset (ISO 8601), Home Assistant context ID, the originating automation or script when an unambiguous context match is available, original title and message, prepared text when different, destination entity, platform, device name and identifier when available, submission outcome, warnings or errors, and any matching receipt timestamp. The record stores the message only once. Original and prepared fields describe the action input and text prepared for submission, not proof of device receipt. The source is best-effort; the context ID is available for further investigation.
+Both logs are local and persistent. Timestamps use Home Assistant local time with UTC offset (ISO 8601). Request IDs correlate related records. The originating automation or script is recorded when reliably identifiable. Records are exported in storage order (oldest segments first); simultaneous requests and clock changes may affect timestamp order.
 
-The independent local log persists across restarts. SNH removes expired records on startup, notification processing and settings changes. When capacity is exceeded, it discards complete oldest log segments first; this may remove a small number of extra records. Receipt and result updates enforce the size limit if necessary. Downloads do not trigger cleanup. The configured log size limit does not include protection history or temporary export files.
+### Notification Log
 
-The TXT export lists records in chronological storage order. Requests are timestamped when admitted to the log, so simultaneous requests have a consistent processing order. System clock changes may affect timestamp order. Continuation lines are indented for readability. Example log record:
-
-```text
-========================================================
-Timestamp: 2026-12-14T02:34:17-06:00
-Request ID: 0123456789abcdef0123456789abcdef
-Source: automation.garage_door_warning
-HA context ID: 01EXAMPLECONTEXT
-
-Title: Garage door open
-Message: The garage door has remained open
-  for more than ten minutes.
-
-Destinations:
-  notify.your_phone
-    Platform: Android
-    Result: SUBMISSION_COMPLETED
-    Meaning: Submission returned without a reported error; device receipt is not confirmed.
-  notify.your_ipad
-    Platform: iPadOS
-    Result: SUBMISSION_FAILED
-    Meaning: Submission could not be performed or reported an error.
-    Error: Device is not connected to local push and has no cloud push registration
-    Severity: ERROR
-
-Result: PARTIAL_FAILURE
-Meaning: At least one destination failed; another has a different outcome.
-========================================================
-```
-
-## Log statuses
+One record per successfully submitted destination contains the request ID and timestamp, source when available, notification entity, platform, transmitted title and message, submission status and receipt timestamp when available. Original untruncated text, warnings, failed submissions and suppressed requests are not included. A matching receipt updates the existing record; clearing or rotating the record prevents subsequent receipt updates from recreating it.
 
 | Status | Meaning |
 | --- | --- |
 | `SUBMISSION_COMPLETED` | Submission returned without a reported error; device receipt is not confirmed. |
 | `DEVICE_RECEIPT_CONFIRMED` | A matching Companion App receipt was recorded; display or reading is not confirmed. |
-| `SUBMISSION_FAILED` | Submission could not be performed or reported an error. |
-| `SUBMISSION_PENDING` | Submission has not completed; this may appear during an active request. |
-| `SUBMISSION_INTERRUPTED` | Home Assistant stopped before a submission result was recorded. |
-| `CANCELLED_INVALID_REQUEST` | Required notification information is missing or invalid. |
-| `SUPPRESSED_DUPLICATE` | An identical request occurred within the preceding 60 seconds. |
-| `SUPPRESSED_RUNAWAY` | More than two identical requests occurred within the rolling 300-second window. |
-| `PARTIAL_FAILURE` | At least one destination failed; another has a different outcome (request summary). |
-| `MIXED_OUTCOMES` | Destinations have different recorded outcomes (request summary). |
 
-The log includes the meaning of each status. Warnings, errors and receipts remain associated with the original request; SNH performs no corrective action. A receipt is stronger evidence than submission status and can update a prior status, while any reported submission error remains in the record. A missing receipt does not change the status. No receipt-specific timeout applies. See [receipt behavior](limitations.md#submission-and-receipts).
+### Diagnostic Log
+
+Each warning or error is stored once per event, with timestamp, severity, event identifier, relevant details, request ID, source, destination and platform when applicable. The log does not duplicate successful notification content. Original values are included for truncation warnings; the transmitted value can be derived from the documented truncation rules. If a single diagnostic value exceeds available capacity, its details are shortened to retain the event, with an explicit capacity marker. Failed storage operations are also reported to the HA system log when possible.
+
+| Event | Severity | Details |
+| --- | --- | --- |
+| `TITLE_TRUNCATED` / `MESSAGE_TRUNCATED` | Warning | Original text of the affected field |
+| `DUPLICATE_DESTINATION` | Warning | Duplicate entity ignored |
+| `SUPPRESSED_DUPLICATE` | Warning | Identical request in preceding 60 seconds |
+| `SUPPRESSED_RUNAWAY` | Error | More than two identical requests within rolling 300 seconds |
+| `UNSUPPORTED_PARAMETER` | Warning | Unsupported input name |
+| `INVALID_DESTINATION` | Error | Invalid or empty list item |
+| `INVALID_REQUEST` | Error | Missing or invalid required input |
+| `RESERVED_COMMAND` | Error | Rejected Companion App command |
+| `SUBMISSION_FAILED` | Error | Reported destination resolution or submission error |
+| `STORAGE_ERROR` | Error | Storage or download preparation failure |
+| `INTERNAL_ERROR` | Error | Unexpected processing error |
+
+A failed submission to one destination does not prevent submission to another. SNH does not return a response or attempt corrective actions. In case of storage failure, eligible submissions continue, but log records may be missing. See [limitations and considerations](limitations.md#submission-and-receipts).
+
+## Log statuses
+
+The two successful submission statuses are defined in [Notification Log](#notification-log). Warnings and failed or suppressed outcomes use the event identifiers in [Diagnostic Log](#diagnostic-log), not notification statuses. Receipt timestamps confirm Companion App processing only.
 
 ## User responsibilities
 

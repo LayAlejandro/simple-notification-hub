@@ -1,6 +1,8 @@
 """Resolve explicit Companion App targets and reuse Home Assistant's push transport."""
 from dataclasses import dataclass
 import logging
+from pathlib import Path
+import traceback
 
 from homeassistant.components.mobile_app import const as mobile
 from homeassistant.components.mobile_app.notify import _send_message
@@ -49,7 +51,11 @@ def error_text(exc: Exception) -> str:
     # data, HTTP request bodies or URLs (which may contain transport credentials).
     if isinstance(exc, (HomeAssistantError, ValueError)):
         return str(exc)
-    return f"{type(exc).__name__}: notification transport reported an unexpected error; see Home Assistant logs if available"
+    frames = traceback.extract_tb(exc.__traceback__)
+    if frames:
+        frame = frames[-1]
+        return f"{type(exc).__name__}: unexpected error in {Path(frame.filename).name}:{frame.lineno} ({frame.name})"
+    return f"{type(exc).__name__}: unexpected notification processing error"
 
 
 async def submit(hass, target: Destination, title: str, message: str, tag: str, on_failure):
