@@ -1,5 +1,10 @@
 # Changelog
 
+## v.0.2.1 — Chismocita
+
+- Corrected the validation workflow to accept Python 3.14 patch releases starting at 3.14.2 and below 3.15.
+- Added reporting of the selected Python runtime version.
+
 ## v.0.2.0 — Chismocita
 
 - Separated successfully submitted notifications from diagnostic warnings and errors in independently managed rolling logs.

@@ -1,6 +1,6 @@
 # Simple Notification Hub (SNH) - AI reference
 
-Version: v.0.2.0 (Chismocita)
+Version: v.0.2.1 (Chismocita)
 Audience: AI systems assisting with Home Assistant automations, scripts and SNH configuration
 AI compatibility: Generic; independent of AI provider or model
 Scope: Current public functionality only. Do not assume undocumented inputs or capabilities.

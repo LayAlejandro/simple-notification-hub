@@ -1,6 +1,6 @@
 # Technical reference
 
-Version: v.0.2.0 (Chismocita)
+Version: v.0.2.1 (Chismocita)
 
 Simple Notification Hub (SNH) provides a single Home Assistant action for text notifications to Android, iOS and iPadOS Companion App devices and maintains separate persistent Notification and Diagnostic Logs. The calling automation or script determines the content, recipients, language, timing and conditions.
 
