@@ -1,5 +1,9 @@
 # Technical reference
 
+## Polling
+
+SNH is event-driven. It processes notification action requests, incoming receipt events and log operations as needed. It does not periodically poll devices or services. Enabling or disabling polling in Home Assistant does not affect SNH functionality. See the [installation guide](installation.md#polling-preference) for the default setting and how to change it.
+
 ## Action parameters
 
 Action: `simple_notification_hub.send`

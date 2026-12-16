@@ -58,6 +58,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=NAME, data={}, options=values)
         return self.async_show_form(step_id="user", data_schema=settings_schema(user_input or {}), errors=errors)
 
+    async def async_on_create_entry(self, result):
+        """Disable polling for newly created entries without changing existing preferences."""
+        self.hass.config_entries.async_update_entry(
+            result["result"], pref_disable_polling=True
+        )
+        return result
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):

@@ -1,5 +1,12 @@
 # Changelog
 
+## v.0.0.4 — Chismocita
+
+- Disabled polling automatically during initial configuration while preserving subsequent user preferences.
+- Hid the Add service button after configuration by declaring single-instance support in the integration manifest.
+- Documented polling behavior and single-instance configuration.
+- Added an explanation of the Chismocita nickname and linked it from the README.
+
 ## v.0.0.3 — Chismocita
 
 - Added the push notifications category to the integration manifest for Marketplace classification.

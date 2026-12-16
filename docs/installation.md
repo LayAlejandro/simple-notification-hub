@@ -22,9 +22,13 @@ An administrator account is required for integration configuration and log manag
 5. Open **Settings > Devices & services**, select **Add integration**, and search for **Simple Notification Hub**.
 6. Set the log retention and maximum storage size, then submit the configuration.
 
-Only one instance of SNH is permitted per Home Assistant installation. No YAML configuration, separate recipient registration or additional account is required.
+SNH supports a single integration instance per Home Assistant installation. After configuration, Home Assistant hides the **Add service** button. No YAML configuration, separate recipient registration or additional account is required.
 
 See the [Home Assistant Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/) for the custom repository workflow.
+
+## Polling preference
+
+Polling is disabled automatically during initial configuration. To change the preference, open the SNH service in **Settings > Devices & services**, select its three-dot menu, open **System options** and change **Enable polling for changes**. SNH preserves your selection on subsequent restarts and updates. See [polling behavior](technical-reference.md#polling) for details.
 
 ## Configure storage
 

@@ -54,4 +54,6 @@ The software is licensed under [GPLv3](LICENSE). The artwork is licensed under [
 
 If you find SNH useful, voluntary donations are welcome through [Buy Me a Coffee](https://buymeacoffee.com/TheBigOgre). All functionality is available without a donation.
 
+<sub>[Why Chismocita?](docs/chismocita.md)</sub>
+
 <sub>This integration was developed with the assistance of AI.</sub>
