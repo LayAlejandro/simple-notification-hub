@@ -14,7 +14,9 @@ from homeassistant.util import dt as dt_util
 from .const import (CONF_RETENTION, CONF_SIZE, CONF_DIAGNOSTIC_SIZE, DEFAULT_RETENTION,
                     DEFAULT_SIZE, DEFAULT_DIAGNOSTIC_SIZE, DOMAIN, DOWNLOAD_PATH,
                     EVENT_RECEIVED, FAILED, MESSAGE_LIMIT, PENDING, SERVICE_SEND,
-                    SUBMITTED, TITLE_LIMIT, MAX_RETENTION, MAX_SIZE, MIN_SIZE)
+                    SUBMITTED, TITLE_LIMIT, MAX_RETENTION, MAX_SIZE, MIN_SIZE,
+                    CONF_DUPLICATE_SECONDS, CONF_RUNAWAY_MINUTES, CONF_RUNAWAY_THRESHOLD,
+                    DEFAULT_DUPLICATE_SECONDS, DEFAULT_RUNAWAY_MINUTES, DEFAULT_RUNAWAY_THRESHOLD)
 from .model import reserved, single_line, truncate
 from .notification import error_text, resolve, submit
 from .notification_log import DownloadBusy, LogStore
@@ -230,10 +232,18 @@ async def async_migrate_entry(hass, entry):
     return entry.version == 2
 
 
+def protection_options(options):
+    return (options.get(CONF_DUPLICATE_SECONDS, DEFAULT_DUPLICATE_SECONDS),
+            options.get(CONF_RUNAWAY_MINUTES, DEFAULT_RUNAWAY_MINUTES),
+            options.get(CONF_RUNAWAY_THRESHOLD, DEFAULT_RUNAWAY_THRESHOLD))
+
+
 async def async_setup_entry(hass, entry):
     options = entry.options
+    duplicate, minutes, threshold = protection_options(options)
     store = LogStore(log_path(hass, entry), options.get(CONF_RETENTION, DEFAULT_RETENTION),
-                     options.get(CONF_SIZE, DEFAULT_SIZE), options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE), clock=dt_util.now)
+                     options.get(CONF_SIZE, DEFAULT_SIZE), options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE), clock=dt_util.now,
+                     duplicate_seconds=duplicate, runaway_minutes=minutes, runaway_threshold=threshold)
     await hass.async_add_executor_job(store.start)
     hub = Hub(hass, store)
     hass.data[DOMAIN] = hub
@@ -248,7 +258,8 @@ async def async_setup_entry(hass, entry):
 async def update_options(hass, entry):
     hub = entry.runtime_data
     await hass.async_add_executor_job(hub.store.configure, entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
-                                     entry.options.get(CONF_SIZE, DEFAULT_SIZE), entry.options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE))
+                                     entry.options.get(CONF_SIZE, DEFAULT_SIZE), entry.options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE),
+                                     *protection_options(entry.options))
 
 
 async def async_unload_entry(hass, entry):

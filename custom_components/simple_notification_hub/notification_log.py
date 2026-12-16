@@ -13,8 +13,10 @@ import threading
 import time
 from uuid import uuid4
 
-from .const import (DUPLICATE, FAILED, INTERRUPTED, PENDING, RECEIVED, RUNAWAY,
-                    RUNAWAY_SECONDS, SEGMENT_BYTES, SUBMITTED)
+from .const import (DEFAULT_DUPLICATE_SECONDS, DEFAULT_RUNAWAY_MINUTES,
+                    DEFAULT_RUNAWAY_THRESHOLD, DUPLICATE, FAILED, INTERRUPTED, PENDING,
+                    PROTECTION_HISTORY_LIMIT, PROTECTION_HISTORY_SECONDS, RECEIVED,
+                    RUNAWAY, SEGMENT_BYTES, SUBMITTED)
 from .model import fingerprint, protection, render_record
 
 _LOGGER = logging.getLogger(__name__)
@@ -276,7 +278,10 @@ class Snapshot:
 class LogStore:
     """Coordinate protection, successful submissions and diagnostic events."""
 
-    def __init__(self, path, retention, size_mb, diagnostic_size=10, clock=None):
+    def __init__(self, path, retention, size_mb, diagnostic_size=10, clock=None, *,
+                 duplicate_seconds=DEFAULT_DUPLICATE_SECONDS,
+                 runaway_minutes=DEFAULT_RUNAWAY_MINUTES,
+                 runaway_threshold=DEFAULT_RUNAWAY_THRESHOLD):
         self.path = path
         self.state_lock = threading.RLock()
         self.clock = clock or (lambda: datetime.now().astimezone())
@@ -286,6 +291,9 @@ class LogStore:
         self.pending = {}
         self.history = {}
         self.dirty = set()
+        self.duplicate_seconds = duplicate_seconds
+        self.runaway_minutes = runaway_minutes
+        self.runaway_threshold = runaway_threshold
         self.diagnostics = SegmentedLog(path / "diagnostics", 0, diagnostic_size, self._native_error)
         self.notifications = SegmentedLog(path / "notifications", retention, size_mb, self._storage_error)
 
@@ -352,11 +360,14 @@ class LogStore:
     @staticmethod
     def _merge(a, b, now):
         return sorted({token: (stamp, token) for stamp, token in [*a, *b]
-                       if now - RUNAWAY_SECONDS < stamp <= now}.values())[-2:]
+                       if now - PROTECTION_HISTORY_SECONDS < stamp <= now}.values())[-PROTECTION_HISTORY_LIMIT:]
+
+    def _prune_history(self, now):
+        self.history = {k: v for k, v in self.history.items() if v and now - PROTECTION_HISTORY_SECONDS < v[-1][0] <= now}
+        self.dirty.intersection_update(self.history)
 
     def _reserve(self, record, now):
-        self.history = {k: v for k, v in self.history.items() if v and now - RUNAWAY_SECONDS < v[-1][0] <= now}
-        self.dirty.intersection_update(self.history)
+        self._prune_history(now)
         keys = [(dest, fingerprint(record["title"], record["message"], dest["entity"]))
                 for dest in record["destinations"] if dest["status"] == PENDING]
         # Read persisted history before deciding, including after storage recovery.
@@ -374,19 +385,21 @@ class LogStore:
             self._storage_error("Protection history unavailable; using in-memory reservations")
         for dest, key in keys:
             previous = self.history.get(key, [])
-            status, _ = protection([t for t, _ in previous], now)
+            status, _ = protection([t for t, _ in previous], now, self.duplicate_seconds,
+                                   self.runaway_minutes, self.runaway_threshold)
             self.history[key] = self._merge(previous, [(now, uuid4().hex)], now)
             self.dirty.add(key)
             if status:
                 dest["status"] = status
-                self.diagnostic(status, "Identical request within 60 seconds" if status == DUPLICATE else "More than two identical requests within 300 seconds", record, dest,
-                                "WARNING" if status == DUPLICATE else "ERROR")
+                details = (f"Identical request within {self.duplicate_seconds} seconds" if status == DUPLICATE
+                           else f"At least {self.runaway_threshold} identical requests within {self.runaway_minutes * 60} seconds")
+                self.diagnostic(status, details, record, dest, "WARNING" if status == DUPLICATE else "ERROR")
         if not readable:
             return
         try:
             with database(self.path / "protection.sqlite3") as con:
                 self._history_schema(con)
-                con.execute("DELETE FROM history WHERE last<=? OR last>?", (now - RUNAWAY_SECONDS, now))
+                con.execute("DELETE FROM history WHERE last<=? OR last>?", (now - PROTECTION_HISTORY_SECONDS, now))
                 for key in self.dirty:
                     events = self.history[key]
                     if events:
@@ -549,19 +562,37 @@ class LogStore:
                 now = time.time()
                 with database(self.path / "protection.sqlite3") as con:
                     self._history_schema(con)
-                    for key, raw in con.execute("SELECT key,times FROM history WHERE last>? AND last<=?", (now - RUNAWAY_SECONDS, now)):
+                    con.execute("DELETE FROM history WHERE last<=? OR last>?", (now - PROTECTION_HISTORY_SECONDS, now))
+                    for key, raw in con.execute("SELECT key,times FROM history WHERE last>? AND last<=?", (now - PROTECTION_HISTORY_SECONDS, now)):
                         self.history[key] = self._merge([], self._events(key, raw), now)
             except _ERRORS as exc:
                 self._storage_error(f"Protection history initialization failed ({type(exc).__name__})")
 
-    def configure(self, retention, size_mb, diagnostic_size):
-        for log, days, size in ((self.notifications, retention, size_mb), (self.diagnostics, 0, diagnostic_size)):
-            with log.lock:
-                log.days, log.max_bytes = days, size * 1_000_000
-                try:
-                    log.cleanup()
-                except _ERRORS as exc:
-                    self._storage_error(f"Unable to apply {log.path.name} limits ({type(exc).__name__})")
+    def configure(self, retention, size_mb, diagnostic_size,
+                  duplicate_seconds=DEFAULT_DUPLICATE_SECONDS,
+                  runaway_minutes=DEFAULT_RUNAWAY_MINUTES,
+                  runaway_threshold=DEFAULT_RUNAWAY_THRESHOLD):
+        with self.state_lock:
+            if self.closed:
+                return
+            self.duplicate_seconds = duplicate_seconds
+            self.runaway_minutes = runaway_minutes
+            self.runaway_threshold = runaway_threshold
+            now = time.time()
+            self._prune_history(now)
+            try:
+                with database(self.path / "protection.sqlite3") as con:
+                    self._history_schema(con)
+                    con.execute("DELETE FROM history WHERE last<=? OR last>?", (now - PROTECTION_HISTORY_SECONDS, now))
+            except _ERRORS as exc:
+                self._storage_error(f"Protection housekeeping failed ({type(exc).__name__})")
+            for log, days, size in ((self.notifications, retention, size_mb), (self.diagnostics, 0, diagnostic_size)):
+                with log.lock:
+                    log.days, log.max_bytes = days, size * 1_000_000
+                    try:
+                        log.cleanup()
+                    except _ERRORS as exc:
+                        self._storage_error(f"Unable to apply {log.path.name} limits ({type(exc).__name__})")
 
     def clear(self, kind):
         if kind == "notifications":

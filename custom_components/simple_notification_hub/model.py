@@ -1,8 +1,10 @@
 """Notification text, duplicate keys and human-readable log formatting."""
 import hashlib
 import json
-from .const import (DUPLICATE, DUPLICATE_SECONDS, FAILED, INTERRUPTED, INVALID,
-                    PENDING, RECEIVED, RUNAWAY, RUNAWAY_LIMIT, RUNAWAY_SECONDS, SUBMITTED)
+from .const import (DEFAULT_DUPLICATE_SECONDS, DEFAULT_RUNAWAY_MINUTES,
+                    DEFAULT_RUNAWAY_THRESHOLD, DUPLICATE, FAILED, INTERRUPTED, INVALID,
+                    PENDING, PROTECTION_HISTORY_LIMIT, PROTECTION_HISTORY_SECONDS,
+                    RECEIVED, RUNAWAY, SUBMITTED)
 
 RESERVED = frozenset({"request_location_update", "clear_badge", "clear_notification",
     "update_complications", "update_widgets", "kiosk_show_screensaver", "remove_channel",
@@ -15,8 +17,8 @@ DESCRIPTIONS = {
     FAILED: "Submission could not be performed or reported an error.",
     INTERRUPTED: "Home Assistant stopped before a submission result was recorded.",
     INVALID: "Required notification information is missing or invalid.",
-    DUPLICATE: "An identical request occurred within the preceding 60 seconds.",
-    RUNAWAY: "More than two identical requests occurred within the rolling 300-second window.",
+    DUPLICATE: "An identical request occurred within the configured duplicate protection interval.",
+    RUNAWAY: "The configured runaway request threshold was reached within the rolling interval.",
     "PARTIAL_FAILURE": "At least one destination failed; another has a different outcome.",
     "MIXED_OUTCOMES": "Destinations have different recorded outcomes.",
 }
@@ -35,16 +37,18 @@ def fingerprint(title: str, message: str, destination: str) -> str:
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def protection(previous: list[float], now: float) -> tuple[str | None, list[float]]:
-    recent = [t for t in previous if now - RUNAWAY_SECONDS < t <= now]
-    if len(recent) >= RUNAWAY_LIMIT:
+def protection(previous: list[float], now: float,
+               duplicate_seconds=DEFAULT_DUPLICATE_SECONDS,
+               runaway_minutes=DEFAULT_RUNAWAY_MINUTES,
+               runaway_threshold=DEFAULT_RUNAWAY_THRESHOLD) -> tuple[str | None, list[float]]:
+    recent = [t for t in previous if now - PROTECTION_HISTORY_SECONDS < t <= now]
+    if runaway_minutes and sum(t > now - runaway_minutes * 60 for t in recent) >= runaway_threshold - 1:
         result = RUNAWAY
-    elif any(now - DUPLICATE_SECONDS < t for t in recent):
+    elif duplicate_seconds and any(t > now - duplicate_seconds for t in recent):
         result = DUPLICATE
     else:
         result = None
-    # Two most recent prior requests suffice to decide the next request.
-    return result, sorted([*recent, now])[-RUNAWAY_LIMIT:]
+    return result, sorted([*recent, now])[-PROTECTION_HISTORY_LIMIT:]
 
 
 def single_line(text: str) -> bool:

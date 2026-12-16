@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timezone
 import importlib
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -200,12 +201,90 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(entry.pref_disable_polling)
 
     def test_configuration_limits(self):
-        for days, size, diag in ((0, 10, 1), (7, 50, 10), (366, 250, 50)):
-            data = {"retention_days": days, "max_size_mb": size, "diagnostic_size_mb": diag}
+        for days, size, diag, duplicate, minutes, threshold in ((0, 10, 1, 0, 0, 2), (7, 50, 10, 60, 5, 3), (366, 250, 50, 600, 60, 20)):
+            data = {"retention_days": days, "max_size_mb": size, "diagnostic_size_mb": diag,
+                    "duplicate_seconds": duplicate, "runaway_minutes": minutes, "runaway_threshold": threshold}
             self.assertEqual(self.flow.settings(data), (data, {}))
-        values, errors = self.flow.settings({"retention_days": 367, "max_size_mb": 9, "diagnostic_size_mb": 50.5})
+        values, errors = self.flow.settings({"retention_days": 367, "max_size_mb": 9, "diagnostic_size_mb": 50.5,
+                                             "duplicate_seconds": 601, "runaway_minutes": -1, "runaway_threshold": 21})
         self.assertFalse(values)
-        self.assertEqual(len(errors), 3)
+        self.assertEqual(len(errors), 6)
+        for bad in (False, 2.5, float("inf"), -1, 601):
+            _, errors = self.flow.settings({"duplicate_seconds": bad, "runaway_minutes": 5, "runaway_threshold": 3}, self.flow.PROTECTION_FIELDS)
+            self.assertIn("duplicate_seconds", errors)
+
+    async def test_initial_form_and_translation_consistency(self):
+        flow = self.flow.ConfigFlow()
+        flow._async_current_entries = Mock(return_value=[])
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
+        flow.async_create_entry = Mock(side_effect=lambda **kwargs: kwargs)
+        form = await flow.async_step_user()
+        fields = self.flow.FIELDS
+        defaults = {key: default for key, default, *_ in fields}
+        self.assertEqual(list(form["data_schema"]), list(defaults))
+        result = await flow.async_step_user(defaults)
+        self.assertEqual(result["options"], defaults)
+        translations = json.loads((ROOT / "translations" / "en.json").read_text())
+        user = translations["config"]["step"]["user"]
+        self.assertEqual(set(user["data"]), set(defaults))
+        self.assertEqual(set(user["data_description"]), set(defaults))
+        for step, group in (("settings", self.flow.LOG_FIELDS), ("protection", self.flow.PROTECTION_FIELDS)):
+            keys = {key for key, *_ in group}
+            entry = translations["options"]["step"][step]
+            self.assertEqual(set(entry["data"]), keys)
+            self.assertEqual(set(entry["data_description"]), keys)
+        for key, _, _, _, _, error in fields:
+            self.assertIn(error, translations["config"]["error"])
+            self.assertIn(error, translations["options"]["error"])
+        for step in ("init", "notifications", "diagnostics"):
+            menu = translations["options"]["step"][step]["menu_options"]
+            for target in menu:
+                self.assertTrue(hasattr(self.flow.OptionsFlow, "async_step_" + target))
+
+    async def test_options_menu_navigation_and_independent_settings(self):
+        flow = self.flow.OptionsFlow()
+        flow.hass = self.hass
+        flow.config_entry = NS(options={"retention_days": 7, "max_size_mb": 50, "diagnostic_size_mb": 10,
+                                        "duplicate_seconds": 60, "runaway_minutes": 5, "runaway_threshold": 3})
+        flow.async_show_menu = Mock(side_effect=lambda **kwargs: kwargs)
+        flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
+        flow.async_create_entry = Mock(side_effect=lambda **kwargs: kwargs)
+        main = await flow.async_step_init()
+        self.assertEqual(main["menu_options"], ["settings", "protection", "notifications", "diagnostics", "remove"])
+        for kind in ("notifications", "diagnostics"):
+            menu = await getattr(flow, "async_step_" + kind)()
+            self.assertEqual(menu["menu_options"], ["download_" + kind, "clear_" + kind, "init"])
+            download = await getattr(flow, "async_step_download_" + kind)()
+            self.assertEqual(download["description_placeholders"]["download_url"], "/signed")
+            self.assertEqual(await getattr(flow, "async_step_download_" + kind)({}), menu)
+            self.assertEqual(await getattr(flow, "async_step_clear_" + kind)({"confirm": False}), menu)
+        updated = await flow.async_step_protection({"duplicate_seconds": 0, "runaway_minutes": 12, "runaway_threshold": 5})
+        self.assertEqual(updated["data"]["max_size_mb"], 50)
+        flow.config_entry.options = updated["data"]
+        updated = await flow.async_step_settings({"retention_days": 30, "max_size_mb": 100, "diagnostic_size_mb": 20})
+        self.assertEqual(updated["data"]["runaway_threshold"], 5)
+        self.assertEqual(updated["data"]["duplicate_seconds"], 0)
+        self.assertEqual(updated["data"]["retention_days"], 30)
+
+    async def test_options_listener_applies_protection_without_reload(self):
+        self.assertEqual(self.integration.protection_options({}), (60, 5, 3))
+        entry = NS(runtime_data=self.hub, options={"retention_days": 0, "max_size_mb": 10, "diagnostic_size_mb": 1,
+                                                  "duplicate_seconds": 0, "runaway_minutes": 0, "runaway_threshold": 20})
+        await self.integration.update_options(self.hass, entry)
+        self.assertIs(entry.runtime_data.store, self.store)
+        self.assertEqual((self.store.duplicate_seconds, self.store.runaway_minutes, self.store.runaway_threshold), (0, 0, 20))
+        with patch.object(self.integration, "resolve", return_value=self.target("notify.phone")), \
+             patch.object(self.integration, "submit", new_callable=AsyncMock) as send:
+            for _ in range(3):
+                await self.hub.send(self.call(entity_id="notify.phone", title="Title", message="Body"))
+            self.assertEqual(send.await_count, 3)
+            entry.options.update(runaway_minutes=60, runaway_threshold=4)
+            await self.integration.update_options(self.hass, entry)
+            await self.hub.send(self.call(entity_id="notify.phone", title="Title", message="Body"))
+            self.assertEqual(send.await_count, 3)
+        self.assertIn("At least 4 identical requests within 3600 seconds", self.export("diagnostics"))
 
     def test_unexpected_exception_context(self):
         try:

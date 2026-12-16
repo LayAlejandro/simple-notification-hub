@@ -1,6 +1,6 @@
 # Simple Notification Hub (SNH) - AI reference
 
-Version: v.0.2.1 (Chismocita)
+Version: v.0.3.0 (Chismocita)
 Audience: AI systems assisting with Home Assistant automations, scripts and SNH configuration
 AI compatibility: Generic; independent of AI provider or model
 Scope: Current public functionality only. Do not assume undocumented inputs or capabilities.
@@ -179,11 +179,11 @@ Rules:
 - Duplicate destination in one request:
   - Action: Ignore additional occurrences
   - Log severity: Warning
-- Identical request in preceding 60 seconds:
+- Identical request within the configured duplicate protection interval (if enabled):
   - Action: Suppress submission
   - Status: `SUPPRESSED_DUPLICATE`
   - Log severity: Warning
-- Third or subsequent identical request within a rolling 300-second window:
+- Configured runaway threshold reached within the rolling runaway protection interval (if enabled):
   - Action: Suppress submission
   - Status: `SUPPRESSED_RUNAWAY`
   - Log severity: Error
@@ -191,15 +191,21 @@ Rules:
 Window behavior:
 
 - Both windows are rolling; not fixed clock intervals.
-- The 300-second rule takes precedence.
+- Runaway protection takes precedence.
 - Suppressed requests count toward both windows.
-- The current request counts toward the five-minute limit.
-- A request exactly 60 or 300 seconds old is outside the corresponding window.
+- The current request counts toward the runaway threshold.
+- A request exactly as old as the corresponding interval is outside that window.
 - Invalid or unsupported destinations and cancelled requests do not reserve a send slot.
-- Protection history persists across restarts when storage is available.
+- Protection history:
+  - Retained window: Up to 60 minutes, regardless of configured intervals
+  - Retained requests: Enough recent requests to evaluate all supported thresholds
+  - When protections are disabled: Valid requests continue to contribute to history
+  - Expired requests: Never counted; expired history removed during startup, request processing and configuration changes
+  - Persistence: Across restarts when storage is available
 - If history cannot be written: Best-effort in-memory protection continues; reconcile recent reservations when storage recovers.
-- Clearing the log does not reset protection history.
-- Configuration: Fixed intervals in this version.
+- Clearing either log does not reset protection history.
+- Configuration: See Configuration and log management.
+- Settings changes: Apply to subsequent evaluations when saved; no restart or history reset required.
 
 ## Notification Log
 
@@ -256,10 +262,10 @@ Window behavior:
     - Details: Duplicate entity ignored
   - `SUPPRESSED_DUPLICATE`
     - Severity: Warning
-    - Details: Identical request in preceding 60 seconds
+    - Details: Identical request within active duplicate interval; includes interval in seconds
   - `SUPPRESSED_RUNAWAY`
     - Severity: Error
-    - Details: More than two identical requests within rolling 300 seconds
+    - Details: Active runaway threshold and interval in seconds
   - `UNSUPPORTED_PARAMETER`
     - Severity: Warning
     - Details: Unsupported field name
@@ -292,6 +298,12 @@ Access: Administrator account required
 
 Settings:
 
+- Initial setup: All six settings below
+- Subsequent configuration:
+  - Log settings: Three log settings
+  - Automation protection settings: Three protection settings
+  - Saving either group preserves the other group
+
 - Notification Log retention (days)
   - Type: Whole number
   - Default: 7
@@ -309,6 +321,26 @@ Settings:
   - Default: 10
   - Minimum: 1
   - Maximum: 50
+- Duplicate protection interval (seconds)
+  - Type: Whole number
+  - Default: 60
+  - Minimum: 0
+  - Maximum: 600
+  - Zero: Disable duplicate protection independently
+- Runaway protection interval (minutes)
+  - Type: Whole number
+  - Default: 5
+  - Minimum: 0
+  - Maximum: 60
+  - Zero: Disable runaway protection independently
+- Runaway protection threshold (requests)
+  - Type: Whole number
+  - Default: 3
+  - Minimum: 2
+  - Maximum: 20
+  - Meaning: Request number at which suppression starts, including current request
+  - Default behavior: Third and later identical requests within the rolling five-minute window are suppressed
+  - If runaway interval is zero: Threshold has no effect
 - Storage unit: 1 MB = 1,000,000 bytes
 - Allocation: On demand; not reserved disk space
 
@@ -330,6 +362,14 @@ Retention behavior:
 
 Management operations:
 
+- Notification Log submenu:
+  - Download log
+  - Clear log
+  - Back to main menu
+- Diagnostic Log submenu:
+  - Download log
+  - Clear log
+  - Back to main menu
 - Download notification log
   - Filename: `simple_notification_hub_notification_log.txt`
 - Download diagnostic log

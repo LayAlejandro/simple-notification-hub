@@ -1,6 +1,6 @@
 # Technical reference
 
-Version: v.0.2.1 (Chismocita)
+Version: v.0.3.0 (Chismocita)
 
 Simple Notification Hub (SNH) provides a single Home Assistant action for text notifications to Android, iOS and iPadOS Companion App devices and maintains separate persistent Notification and Diagnostic Logs. The calling automation or script determines the content, recipients, language, timing and conditions.
 
@@ -84,10 +84,10 @@ Protection operates per destination and compares the original title and message 
 | Condition | Outcome |
 | --- | --- |
 | Same destination repeated in one request | Ignore additional occurrences; log a warning |
-| Identical request in preceding 60 seconds | Suppress submission; log a warning |
-| Third or subsequent identical request in rolling 300 seconds | Suppress submission; log an error |
+| Identical request in the configured duplicate interval | Suppress submission; log a warning |
+| Configured runaway threshold reached within its rolling interval | Suppress submission; log an error |
 
-The five-minute rule takes precedence. Suppressed requests count toward both windows. The current request is included in the five-minute count; an earlier request exactly 60 or 300 seconds old falls outside the corresponding window. A different destination is evaluated independently. Invalid or unsupported destinations and cancelled requests do not reserve a send slot. Recent protection history persists across restarts when local storage is available; it is independent of notification log clearing and retention. If history cannot be written, in-memory protection continues on a best-effort basis; recent reservations are reconciled when storage becomes available.
+Runaway protection takes precedence. Suppressed requests count toward both windows. The current request is included in the runaway count; an earlier request exactly as old as the corresponding interval falls outside that window. An interval of zero disables only its corresponding protection. Both intervals can be disabled; valid requests still contribute to recent protection history. A different destination is evaluated independently. Invalid or unsupported destinations and cancelled requests do not reserve a send slot. Recent protection history covers up to 60 minutes regardless of the configured intervals, including when both protections are disabled. Enough recent requests are retained to evaluate any supported threshold. Expired requests do not count; housekeeping removes expired history during startup, request processing and configuration changes. History persists across restarts when local storage is available and is independent of both logs and their retention. Changes to protection settings apply to subsequent evaluations when saved, without a restart or a history reset. If history cannot be written, in-memory protection continues on a best-effort basis; recent reservations are reconciled when storage becomes available.
 
 The windows are fixed in this version.
 
@@ -101,15 +101,24 @@ A matching receipt can update a submitted destination. If a later transport erro
 
 Open **Settings > Devices & services > Simple Notification Hub > Configure**. Administrator access is required for configuration and log downloads.
 
+All six settings are available during initial setup. After setup, select **Log settings** or **Automation protection settings** to change the corresponding values independently.
+
 | Setting | Type | Default | Minimum | Maximum |
 | --- | --- | ---: | ---: | ---: |
 | Notification Log retention (days) | Whole number | 7 | 0 | 366 |
 | Maximum Notification Log size (MB) | Whole number | 50 | 10 | 250 |
 | Maximum Diagnostic Log size (MB) | Whole number | 10 | 1 | 50 |
+| Duplicate protection interval (seconds) | Whole number | 60 | 0 | 600 |
+| Runaway protection interval (minutes) | Whole number | 5 | 0 | 60 |
+| Runaway protection threshold (requests) | Whole number | 3 | 2 | 20 |
+
+The runaway threshold is the request number at which suppression starts (including the current request), not the number of requests permitted. With the defaults, an identical request in the preceding 60 seconds is suppressed as a duplicate unless the runaway threshold has already been reached; the third and subsequent identical requests in the rolling five-minute window are suppressed as runaway requests. Zero disables the corresponding interval; the threshold has no effect when the runaway interval is zero. See [runaway automation protection](#runaway-automation-protection).
 
 Zero days disables time-based expiration. A day is 24 hours; age is calculated from the stored timestamp. The Notification Log has both a time-based limit (unless disabled) and a size limit. The Diagnostic Log has only a size limit, with no time-based expiration or entry-count restriction. One MB equals 1,000,000 bytes. Space is allocated on demand. Reducing a limit may permanently delete older records.
 
 Both logs rotate oldest records first under size pressure. Rotation may remove extra older records. Corrupted storage segments are isolated where possible so unaffected records remain available; damaged files may occupy additional space until cleared or removed. Housekeeping runs at startup, when eligible notification requests are processed (Notification Log), as diagnostic events are added (Diagnostic Log), when limits change and before downloading the selected log. Size limits also apply when records are written or updated. There is no scheduled cleanup task.
+
+Select **Notification Log** or **Diagnostic Log** from Configure to open its own Download log and Clear log options. Each submenu includes Back to main menu.
 
 | Operation | Behavior |
 | --- | --- |
@@ -144,8 +153,8 @@ Each warning or error is stored once per event, with timestamp, severity, event 
 | --- | --- | --- |
 | `TITLE_TRUNCATED` / `MESSAGE_TRUNCATED` | Warning | Original text of the affected field |
 | `DUPLICATE_DESTINATION` | Warning | Duplicate entity ignored |
-| `SUPPRESSED_DUPLICATE` | Warning | Identical request in preceding 60 seconds |
-| `SUPPRESSED_RUNAWAY` | Error | More than two identical requests within rolling 300 seconds |
+| `SUPPRESSED_DUPLICATE` | Warning | Identical request within the active duplicate interval; details include the interval in seconds |
+| `SUPPRESSED_RUNAWAY` | Error | Configured runaway threshold reached; details include the active threshold and interval |
 | `UNSUPPORTED_PARAMETER` | Warning | Unsupported input name |
 | `INVALID_DESTINATION` | Error | Invalid or empty list item |
 | `INVALID_REQUEST` | Error | Missing or invalid required input |

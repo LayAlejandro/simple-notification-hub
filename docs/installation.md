@@ -13,7 +13,7 @@ An administrator account is required for integration configuration and log manag
 3. Enter `https://github.com/LayAlejandro/simple-notification-hub` and select **Add**. Choose **Integration** if the repository type is not detected automatically.
 4. Open Simple Notification Hub in Marketplace and install it. Restart Home Assistant if requested.
 5. Open **Settings > Devices & services**, select **Add integration**, and search for **Simple Notification Hub**.
-6. Set the Notification Log retention and maximum size of each log, then submit the configuration.
+6. Set the Notification Log retention, maximum size of each log and three automation protection settings, then submit the configuration. All six settings have defaults.
 
 SNH supports a single integration instance per Home Assistant installation. After configuration, Home Assistant hides the **Add service** button. No YAML configuration, separate recipient registration or additional account is required.
 
@@ -36,6 +36,20 @@ Open **Settings > Devices & services > Simple Notification Hub > Configure > Log
 Zero retention disables time-based expiration. The Diagnostic Log has no time-based expiration. Both logs rotate independently under their configured size limits. Reducing a limit may permanently delete older records when settings are saved. See the [configuration reference](technical-reference.md#configuration-and-log-management) for details.
 
 Allow additional free disk space when downloading a log. At the default settings, the combined capacity is 60 MB, and a download can require another 50 MB for a temporary copy. At the maximum settings, allow 300 MB for the logs plus up to 250 MB for the copy, excluding database overhead, protection history, isolated damaged files and backups. See [disk space and backups](limitations.md#disk-space-and-backups).
+
+## Configure automation protection
+
+Open **Settings > Devices & services > Simple Notification Hub > Configure > Automation protection settings**.
+
+| Setting | Default | Accepted values |
+| --- | ---: | --- |
+| Duplicate protection interval (seconds) | 60 | 0–600 |
+| Runaway protection interval (minutes) | 5 | 0–60 |
+| Runaway protection threshold (requests) | 3 | 2–20 |
+
+Zero disables the corresponding protection independently. The threshold includes the current request and indicates when suppression begins, not how many requests are allowed. The threshold has no effect when runaway protection is disabled. Changes apply when saved without requiring a restart or clearing protection history. See [runaway automation protection](technical-reference.md#runaway-automation-protection) for the detailed rules.
+
+To download or clear either log, open its **Notification Log** or **Diagnostic Log** submenu in Configure.
 
 ## Remove the integration
 

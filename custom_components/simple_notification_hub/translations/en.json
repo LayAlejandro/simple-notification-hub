@@ -4,16 +4,22 @@
     "step": {
       "user": {
         "title": "Set up Simple Notification Hub",
-        "description": "Simple Notification Hub (SNH) simplifies text notifications for Android, iOS and iPadOS Companion App devices through one Home Assistant action. It retains submitted notifications separately from warnings and errors.\n\nChoose the Notification Log retention and the maximum size of each log. The defaults are 7 days, 50 MB for notifications and 10 MB for diagnostics. Downloads need temporary free space for a copy of the requested log.\n\nAfter setup, use `simple_notification_hub.send` in automations and scripts. Download or clear either log through Configure. Removing the integration permanently deletes both logs and protection history. Download records before removal.",
+        "description": "Simple Notification Hub (SNH) simplifies text notifications for Android, iOS and iPadOS Companion App devices through one Home Assistant action. It retains submitted notifications separately from warnings and errors.\n\nChoose the Notification Log retention and the maximum size of each log. The defaults are 7 days, 50 MB for notifications and 10 MB for diagnostics. Downloads need temporary free space for a copy of the requested log.\n\nAutomation protection defaults to a 60-second duplicate interval and a 5-minute runaway interval, suppressing the third identical request. Adjust the three protection settings as needed. Zero disables the corresponding interval.\n\nAfter setup, use `simple_notification_hub.send` in automations and scripts. Download or clear either log through Configure. Removing the integration permanently deletes both logs and protection history. Download records before removal.",
         "data": {
           "retention_days": "Notification Log retention (days)",
           "max_size_mb": "Maximum Notification Log size (MB)",
-          "diagnostic_size_mb": "Maximum Diagnostic Log size (MB)"
+          "diagnostic_size_mb": "Maximum Diagnostic Log size (MB)",
+          "duplicate_seconds": "Duplicate protection interval (seconds)",
+          "runaway_minutes": "Runaway protection interval (minutes)",
+          "runaway_threshold": "Runaway protection threshold (requests)"
         },
         "data_description": {
           "retention_days": "0–366 days. Zero disables time-based expiration.",
           "max_size_mb": "10–250 MB. Storage is allocated as needed.",
-          "diagnostic_size_mb": "1–50 MB. Oldest entries are removed when the size limit is reached; no time-based expiration."
+          "diagnostic_size_mb": "1–50 MB. Oldest entries are removed when the size limit is reached; no time-based expiration.",
+          "duplicate_seconds": "0–600 seconds. Zero disables duplicate protection.",
+          "runaway_minutes": "0–60 minutes. Zero disables runaway protection.",
+          "runaway_threshold": "2–20 identical requests, including the current request. Suppression begins at this request number."
         }
       }
     },
@@ -23,7 +29,10 @@
     "error": {
       "invalid_retention": "Enter a whole number from 0 to 366.",
       "invalid_size": "Enter a whole number from 10 to 250 MB.",
-      "invalid_diagnostic_size": "Enter a whole number from 1 to 50 MB."
+      "invalid_diagnostic_size": "Enter a whole number from 1 to 50 MB.",
+      "invalid_duplicate_seconds": "Enter a whole number from 0 to 600 seconds.",
+      "invalid_runaway_minutes": "Enter a whole number from 0 to 60 minutes.",
+      "invalid_runaway_threshold": "Enter a whole number from 2 to 20 requests."
     },
     "abort": {
       "single_instance_allowed": "Only one Simple Notification Hub instance is allowed.",
@@ -34,13 +43,12 @@
     "step": {
       "init": {
         "title": "Simple Notification Hub",
-        "description": "Manage the Notification Log and Diagnostic Log independently. Removing SNH permanently deletes both logs and protection history.",
+        "description": "Manage log settings, automation protection and each log independently. Removing SNH permanently deletes both logs and protection history.",
         "menu_options": {
           "settings": "Log settings",
-          "download_notifications": "Download notification log",
-          "download_diagnostics": "Download diagnostic log",
-          "clear_notifications": "Clear notification log",
-          "clear_diagnostics": "Clear diagnostic log",
+          "protection": "Automation protection settings",
+          "notifications": "Notification Log",
+          "diagnostics": "Diagnostic Log",
           "remove": "Remove integration"
         }
       },
@@ -67,7 +75,7 @@
       },
       "download_notifications": {
         "title": "Download notification log",
-        "description": "[Download the notification log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to the menu."
+        "description": "[Download the notification log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to this log menu."
       },
       "clear_notifications": {
         "title": "Clear notification log",
@@ -78,7 +86,7 @@
       },
       "download_diagnostics": {
         "title": "Download diagnostic log",
-        "description": "[Download the diagnostic log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to the menu."
+        "description": "[Download the diagnostic log as TXT]({download_url}). The link expires in five minutes. Housekeeping runs before the snapshot is prepared. Only one log download can run at a time. Submit to return to this log menu."
       },
       "clear_diagnostics": {
         "title": "Clear diagnostic log",
@@ -86,13 +94,48 @@
         "data": {
           "confirm": "Confirm permanent deletion"
         }
+      },
+      "protection": {
+        "title": "Automation protection settings",
+        "description": "Set the rolling duplicate and runaway intervals and the request number at which runaway suppression begins. Changes take effect when saved; recent protection history is preserved. Zero disables the corresponding interval independently.",
+        "data": {
+          "duplicate_seconds": "Duplicate protection interval (seconds)",
+          "runaway_minutes": "Runaway protection interval (minutes)",
+          "runaway_threshold": "Runaway protection threshold (requests)"
+        },
+        "data_description": {
+          "duplicate_seconds": "0–600 seconds. Zero disables duplicate protection.",
+          "runaway_minutes": "0–60 minutes. Zero disables runaway protection.",
+          "runaway_threshold": "2–20 identical requests, including the current request. Suppression begins at this request number."
+        }
+      },
+      "notifications": {
+        "title": "Notification Log",
+        "description": "Download or clear this log independently.",
+        "menu_options": {
+          "download_notifications": "Download log",
+          "clear_notifications": "Clear log",
+          "init": "Back to main menu"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnostic Log",
+        "description": "Download or clear this log independently.",
+        "menu_options": {
+          "download_diagnostics": "Download log",
+          "clear_diagnostics": "Clear log",
+          "init": "Back to main menu"
+        }
       }
     },
     "error": {
       "invalid_retention": "Enter a whole number from 0 to 366.",
       "invalid_size": "Enter a whole number from 10 to 250 MB.",
       "invalid_diagnostic_size": "Enter a whole number from 1 to 50 MB.",
-      "clear_failed": "The log could not be cleared. Check the Home Assistant system log."
+      "clear_failed": "The log could not be cleared. Check the Home Assistant system log.",
+      "invalid_duplicate_seconds": "Enter a whole number from 0 to 600 seconds.",
+      "invalid_runaway_minutes": "Enter a whole number from 0 to 60 minutes.",
+      "invalid_runaway_threshold": "Enter a whole number from 2 to 20 requests."
     },
     "abort": {
       "notifications_cleared": "The Notification Log was cleared.",

@@ -19,7 +19,7 @@ Simplicity is the project's fundamental design principle. SNH is not intended to
 - Explicit selection of one or more Companion App notification entities.
 - Unicode text, multiline messages and automatic length adjustment.
 - Independent destination results and best-effort asynchronous receipt recording.
-- Duplicate notification and runaway automation protection.
+- Configurable duplicate notification and runaway automation protection.
 - Independent Notification and Diagnostic Logs with configurable storage limits and automatic rotation.
 - Configurable Notification Log retention.
 - Downloadable text logs and independent log management through the integration configuration.

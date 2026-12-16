@@ -49,6 +49,17 @@ class TextTests(unittest.TestCase):
         self.assertNotEqual(model.fingerprint("A", "B", "notify.a"), model.fingerprint("A", "B", "notify.b"))
         self.assertNotEqual(model.fingerprint("A", "B", "notify.a"), model.fingerprint("A", "b", "notify.a"))
 
+    def test_independent_intervals_and_boundaries(self):
+        self.assertEqual(model.protection([1000], 1599, 600, 1, 2)[0], const.DUPLICATE)
+        self.assertIsNone(model.protection([1000], 1600, 600, 1, 2)[0])
+        self.assertEqual(model.protection([1000], 1059, 0, 1, 2)[0], const.RUNAWAY)
+        self.assertIsNone(model.protection([1000], 1060, 0, 1, 2)[0])
+        self.assertEqual(model.protection([1000], 1001, 600, 0, 2)[0], const.DUPLICATE)
+        self.assertIsNone(model.protection([1000], 1001, 0, 0, 2)[0])
+        self.assertEqual(model.protection([1000], 1001, 600, 1, 2)[0], const.RUNAWAY)
+        self.assertEqual(model.protection([1000], 4599, 0, 60, 2)[0], const.RUNAWAY)
+        self.assertIsNone(model.protection([1000], 4600, 0, 60, 2)[0])
+
     def test_commands(self):
         for command in ("command_webview", "request_location_update", "clear_notification", "TTS", "kiosk_reload", "kiosk_hide_camera", "kiosk_default"):
             self.assertTrue(model.reserved(command))
@@ -147,6 +158,71 @@ class StoreTests(unittest.TestCase):
         c = record(now + 20)
         self.store.prepare(c, now + 20)
         self.assertEqual(c["destinations"][0]["status"], const.RUNAWAY)
+
+    def test_max_threshold_and_suppressed_requests_count(self):
+        self.store.configure(0, 10, 1, 60, 60, 20)
+        now = time.time()
+        outcomes = []
+        for i in range(21):
+            item = record(now + i)
+            self.store.prepare(item, now + i)
+            outcomes.append(item["destinations"][0]["status"])
+        self.assertEqual(outcomes, [const.PENDING] + [const.DUPLICATE] * 18 + [const.RUNAWAY] * 2)
+        self.assertIn("At least 20 identical requests within 3600 seconds", self.text("diagnostics"))
+        self.assertTrue(all(len(events) <= 19 for events in self.store.history.values()))
+
+    def test_live_settings_use_history_when_protection_disabled(self):
+        self.store.configure(0, 10, 1, 0, 0, 3)
+        now = time.time() - 1800
+        for i in range(4):
+            item = record(now + i)
+            self.store.prepare(item, now + i)
+            self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+        self.store.configure(0, 10, 1, 0, 60, 5)
+        item = record(now + 1800)
+        self.store.prepare(item, now + 1800)
+        self.assertEqual(item["destinations"][0]["status"], const.RUNAWAY)
+        self.store.configure(0, 10, 1, 0, 0, 5)
+        item = record(now + 1801)
+        self.store.prepare(item, now + 1801)
+        self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+
+    def test_extended_history_survives_restart_and_expires(self):
+        now = time.time() - 3500
+        self.store.configure(0, 10, 1, 0, 0, 3)
+        for i in range(19):
+            self.store.prepare(record(now + i), now + i)
+        self.store.close()
+        self.store = LogStore(self.path, 0, 10, 1, duplicate_seconds=0, runaway_minutes=60, runaway_threshold=20)
+        self.store.start()
+        item = record(now + 3500)
+        self.store.prepare(item, now + 3500)
+        self.assertEqual(item["destinations"][0]["status"], const.RUNAWAY)
+        item = record(now + 7100)
+        self.store.prepare(item, now + 7100)
+        self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+
+    def test_recovery_at_custom_threshold(self):
+        self.store.configure(0, 10, 1, 0, 60, 4)
+        original = storage.database
+        @contextmanager
+        def failing(path, **kwargs):
+            if path.name == "protection.sqlite3":
+                raise OSError("disk unavailable")
+            with original(path, **kwargs) as con:
+                yield con
+        now = time.time()
+        self.store.prepare(record(now), now)
+        with patch.object(storage, "database", failing), self.assertLogs(level="ERROR"):
+            item = record(now + 1)
+            self.store.prepare(item, now + 1)
+            self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+        item = record(now + 2)
+        self.store.prepare(item, now + 2)
+        self.assertEqual(item["destinations"][0]["status"], const.PENDING)
+        item = record(now + 3)
+        self.store.prepare(item, now + 3)
+        self.assertEqual(item["destinations"][0]["status"], const.RUNAWAY)
 
     def test_simultaneous_reservations(self):
         now = time.time()

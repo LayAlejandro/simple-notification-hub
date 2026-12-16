@@ -1,5 +1,12 @@
 # Changelog
 
+## v.0.3.0 — Chismocita
+
+- Added configurable duplicate and runaway protection intervals and a configurable runaway request threshold.
+- Extended recent protection history to support live settings changes and independent disabling of both protections.
+- Separated log settings, protection settings and individual log management submenus.
+- Updated diagnostic suppression details, initial configuration, usage documentation and regression tests.
+
 ## v.0.2.1 — Chismocita
 
 - Corrected the validation workflow to accept Python 3.14 patch releases starting at 3.14.2 and below 3.15.

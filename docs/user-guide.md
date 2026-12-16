@@ -41,14 +41,20 @@ Use short, single-line titles and multiline messages as needed. See the [text co
 
 Open **Settings > Devices & services > Simple Notification Hub > Configure**.
 
-- **Download notification log:** Save `simple_notification_hub_notification_log.txt` to inspect successfully submitted text and receipt status.
-- **Download diagnostic log:** Save `simple_notification_hub_diagnostic_log.txt` to inspect recent warnings and errors, including original text from truncated fields.
-- **Clear notification log:** Confirm permanent deletion of the Notification Log.
-- **Clear diagnostic log:** Confirm permanent deletion of the Diagnostic Log.
+- **Notification Log:** Open its submenu and select **Download log** to save `simple_notification_hub_notification_log.txt`, or **Clear log** to confirm permanent deletion of Notification Log records.
+- **Diagnostic Log:** Open its submenu and select **Download log** to save `simple_notification_hub_diagnostic_log.txt`, or **Clear log** to confirm permanent deletion of Diagnostic Log records.
 - **Log settings:** Change the Notification Log retention and either storage limit. See [configuration](installation.md#configure-storage).
+- **Automation protection settings:** Change the duplicate interval, runaway interval and runaway threshold. See [protection configuration](installation.md#configure-automation-protection).
+
+Both log submenus have a **Back to main menu** option.
 
 Both download links expire after five minutes; reopen the option to obtain a new link. Housekeeping runs before preparing the selected log's snapshot. Only one download can run at a time; wait for the active download to finish before requesting another. Additional temporary disk space is required.
 
 Clearing either log leaves the other log and recent runaway protection history intact. Previously downloaded files are unaffected.
 
 Use the request ID to correlate a submitted notification with related diagnostic events. See the [log reference](technical-reference.md#log-records) for record fields and meanings. Before building automations that intentionally repeat notifications, review [runaway automation protection](technical-reference.md#runaway-automation-protection).
+
+
+## Configure automation protection
+
+Use **Configure > Automation protection settings**. The defaults suppress identical requests within 60 seconds and suppress the third or subsequent identical request within a rolling five-minute window. Adjust the duplicate interval (0–600 seconds), runaway interval (0–60 minutes) and runaway threshold (2–20 requests) for your automations. Set either interval to zero to disable it independently. The runaway rule takes precedence when both apply. Settings are applied when saved; recent valid requests continue to count even when protection was disabled. Review [the detailed rules](technical-reference.md#runaway-automation-protection) before changing settings for recurring notifications.
