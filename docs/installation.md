@@ -2,14 +2,7 @@
 
 ## Requirements
 
-| Component | Minimum supported version |
-| --- | --- |
-| Home Assistant Core | 2026.12.0 |
-| Android Companion App | 2026.11.1 |
-| iOS Companion App | 2026.12.0 |
-| iPadOS Companion App | 2026.12.0 |
-
-The Companion App must be registered with Home Assistant, notification permissions must be enabled, and the receiving device must have a working `notify` entity supplied by the Mobile App integration. The user is responsible for updating the apps and configuring the devices. SNH does not check installed Companion App versions. The version baselines are based on the stable [Android](https://github.com/home-assistant/android/releases) and [Apple](https://github.com/home-assistant/iOS/releases) releases available on December 14, 2026.
+See the [minimum supported versions and requirements](technical-reference.md#requirements). The version baselines correspond to the stable [Android](https://github.com/home-assistant/android/releases) and [Apple](https://github.com/home-assistant/iOS/releases) releases available on December 14, 2026.
 
 An administrator account is required for integration configuration and log management.
 
@@ -34,12 +27,9 @@ Polling is disabled automatically during initial configuration. To change the pr
 
 Open **Settings > Devices & services > Simple Notification Hub > Configure > Log settings**.
 
-| Setting | Default | Accepted values |
-| --- | ---: | --- |
-| Retention (hours) | 48 | Blank or a whole number of zero or greater |
-| Maximum log size (MB) | 1,000 | Whole numbers from 256 to 5,000 |
+Set retention in hours and the maximum log size in MB. Defaults are 48 hours and 1,000 MB. Blank or zero retention disables time-based expiration. See the [configuration reference](technical-reference.md#configuration-and-log-management) for accepted values and limits.
 
-Blank or zero retention disables time-based expiration. The maximum log size always applies. The storage limit uses decimal MB (1 MB = 1,000,000 bytes). Reducing either limit may permanently delete older records when the settings are saved. Space is allocated as needed; see [disk space and backups](limitations.md#disk-space-and-backups).
+Reducing either limit may permanently delete older records when the settings are saved. See [disk space and backups](limitations.md#disk-space-and-backups).
 
 ## Remove the integration
 

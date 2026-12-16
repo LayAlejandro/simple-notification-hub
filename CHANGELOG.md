@@ -1,5 +1,11 @@
 # Changelog
 
+## v.0.1.1 — Chismocita
+
+- Expanded the human-readable technical reference with comprehensive functional specifications.
+- Reorganized the AI reference into hierarchical, field-by-field specifications.
+- Aligned the documentation index, guides and README with the two reference formats.
+
 ## v.0.1.0 — Chismocita
 
 - Added a model-independent AI usage reference for Home Assistant automations and scripts.

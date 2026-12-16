@@ -1,37 +1,99 @@
-# Simple Notification Hub — AI reference
+# Simple Notification Hub (SNH) - AI reference
 
-Applies to: **v.0.1.0 (Chismocita), pre-release**. This is a generic, model-independent reference for AI systems assisting users with Home Assistant automations, scripts and SNH configuration.
+Version: v.0.1.1 (Chismocita)
+Audience: AI systems assisting with Home Assistant automations, scripts and SNH configuration
+AI compatibility: Generic; independent of AI provider or model
+Scope: Current public functionality only. Do not assume undocumented inputs or capabilities.
 
-## Purpose and requirements
+## Purpose
 
-Simple Notification Hub (SNH) provides one cross-platform text notification action for Home Assistant and maintains an independent, persistent notification log. The calling automation or script determines the recipients, content, language, timing and conditions.
+- Submit text notifications through a single Home Assistant action for Android, iOS and iPadOS Companion App devices.
+- Maintain an independent, persistent notification log.
+- The calling automation or script determines content, language, recipients, timing and conditions.
 
-| Component | Minimum supported version |
-| --- | --- |
-| Home Assistant Core | 2026.12.0 |
-| Android Companion App | 2026.11.1 |
-| iOS Companion App | 2026.12.0 |
-| iPadOS Companion App | 2026.12.0 |
+## Requirements
 
-Install and configure SNH through Home Assistant Marketplace and Settings > Devices & services. SNH supports a single configured instance. Each recipient needs an enabled Mobile App `notify` entity, a registered Companion App and notification permissions. Use the actual entity IDs from the user's installation; do not assume their names. SNH does not check Companion App versions. See [installation and configuration](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/installation.md).
+- Home Assistant Core: 2026.12.0 or later
+- Android Companion App: 2026.11.1 or later
+- iOS Companion App: 2026.12.0 or later
+- iPadOS Companion App: 2026.12.0 or later
+- SNH: Installed through Home Assistant Marketplace and configured through Settings > Devices & services; one instance per Home Assistant installation
+- Destinations: Enabled Mobile App notification entities with registered Companion Apps and notification permissions
+- Companion App version checking: User responsibility; SNH does not check versions
 
-## Public action
+## Notification action
 
 Action: `simple_notification_hub.send`
 
-| Field | Location | Type | Required | Accepted value |
-| --- | --- | --- | --- | --- |
-| `entity_id` | `target` (or `data`) | String or list of strings | Yes | One or more explicit Mobile App `notify` entity IDs |
-| `title` | `data` | String | Yes | Nonblank, single-line Unicode text |
-| `message` | `data` | String | Yes | Nonblank Unicode text; line breaks allowed |
+Inputs:
 
-Only these inputs are part of the supported interface. Select notification entities, not persons, device trackers, devices, areas or groups. SNH identifies the destination platform automatically. Home Assistant resolves templates before calling SNH.
+- `target.entity_id`
+  - Required: Yes
+  - Type: Notification entity ID or list of notification entity IDs
+  - Supported domain: `notify`
+  - Supported integration: `mobile_app`
+  - Minimum destinations: 1
+  - Alternate location: `data.entity_id`
+  - Duplicate destinations: Ignored and logged as a warning
+  - Empty, missing or invalid destination collection, or no usable entity identifiers: Cancel submission and log the issue
+  - Invalid individual destination: Record failure; process other eligible destinations independently
+  - Entity ID normalization: Trim surrounding whitespace and convert to lowercase
+  - Caller permission: Permission to control the selected entities required
+  - Empty or non-string list item: Ignore and log a warning
+  - Platform selection: Automatic
+  - Entity identifiers: Use actual entity IDs from the user's installation
+- `data.title`
+  - Required: Yes
+  - Type: String
+  - Maximum transmitted length: 40 Unicode code points
+  - Missing, non-string, empty or whitespace-only value: Cancel submission and log the issue
+  - Multiline: Not supported; line separators cancel submission
+  - Excess length: First 39 code points followed by `…`
+  - Truncation: Original and prepared text recorded in the log; warning recorded
+- `data.message`
+  - Required: Yes
+  - Type: String
+  - Maximum transmitted length: 160 Unicode code points
+  - Missing, non-string, empty or whitespace-only value: Cancel submission and log the issue
+  - Multiline: Supported
+  - Excess length: First 159 code points followed by `…`
+  - Truncation: Original and prepared text recorded in the log; warning recorded
+  - Reserved Companion App commands: Rejected and logged
 
-Action response: **None.** Do not specify `response_variable` or assume a successful submission or a device receipt. Perform essential automation actions before sending notifications. SNH records errors rather than correcting them or retrying submissions; Home Assistant may reject malformed calls before SNH receives them.
+Output: No action response.
 
-## Examples
+- `response_variable`: Do not specify.
+- Error handling: SNH records errors; it does not retry or perform corrective actions.
+- Automation sequence: Perform essential actions before submitting notifications. Do not assume a response or successful delivery.
+- Malformed Home Assistant action calls: Home Assistant may reject them before they reach SNH.
+- Templates: Home Assistant resolves templates before SNH receives the inputs.
 
-Single destination, multiline text and quotation marks:
+Delivery receipts:
+
+- Requested: Automatically
+- Processing: Asynchronous
+- Receipt waiting and polling: None
+- Receipt timeout: None
+- Output location: Notification log only
+- Missing receipt: Submission status remains unchanged
+- Receipt after original record is removed: Ignored
+- Availability: Depends on Companion App and notification transport
+- Meaning: Receipt processing confirmed; display or reading is not confirmed
+
+Unsupported inputs:
+
+- URL
+- Priority
+- Attachments
+- Action buttons
+- Person entities
+- Device tracker entities
+- Device, area or group targets
+- Provider-specific notification parameters
+
+## Action examples
+
+Single destination:
 
 ```yaml
 action: simple_notification_hub.send
@@ -42,7 +104,7 @@ data:
   message: "The sensor reports \"OPEN\".\nDuration: 15 minutes"
 ```
 
-Multiple destinations with a Home Assistant template:
+Multiple destinations and a template:
 
 ```yaml
 action: simple_notification_hub.send
@@ -55,86 +117,193 @@ data:
   message: "Current level: {{ states('sensor.water_level') }}%\nMinimum level: 20%"
 ```
 
-Use actual notification and sensor entity IDs supplied by the user. Embed an action in an automation or script using Home Assistant's normal action-list syntax.
+## Text composition
 
-## Text composition and validation
+- Format: Plain Unicode text
+- HTML or Markdown processing: None
+- Recommended YAML representation: Double-quoted strings
+- Other valid YAML string styles and the visual action editor: Supported
+- Length unit: Decoded Unicode code points, not UTF-8 bytes or displayed glyphs
+- YAML structural indentation and surrounding quotation marks: Not counted
+- Intentional spaces and decoded newlines: Counted
+- Ellipsis (`…`): 1 code point; included in the transmitted length limit
+- Composite emoji: May contain multiple code points and may be split by truncation
+- Native rendering and expansion: Controlled by the Companion App and operating system; full visible text is not guaranteed
 
-| Property | Title | Message |
-| --- | --- | --- |
-| Maximum transmitted length | 40 Unicode code points | 160 Unicode code points |
-| Line breaks | Not allowed | Allowed |
-| Excess length | First 39 code points plus `…` | First 159 code points plus `…` |
+Double-quoted YAML escape sequences:
 
-Count decoded Unicode code points, not UTF-8 bytes or displayed glyphs. YAML structural indentation and surrounding quotation marks do not count. Use double-quoted YAML strings for predictable formatting. Intentional spaces and decoded line breaks count. Other valid YAML string styles and the visual action editor also work.
+- `\n`: Newline; 1 code point
+- `\t`: Horizontal tab; 1 code point
+- `\"`: Double quotation mark; 1 code point
+- `'`: Single quotation mark; 1 code point; no escaping required
+- `\\`: Backslash; 1 code point
+- `\\n`: Literal backslash followed by n; 2 code points
+- `\u00B0`: Degree symbol (°); 1 code point
+- `\u2026`: Ellipsis (…); 1 code point
+- `\U0001F600`: 😀; 1 code point
 
-| Double-quoted YAML content | Decoded result | Code points |
-| --- | --- | ---: |
-| `\n` | Line break | 1 |
-| `\t` | Horizontal tab | 1 |
-| `\"` | Double quote | 1 |
-| `'` | Single quote | 1 |
-| `\\` | Backslash | 1 |
-| `\\n` | Literal backslash and n | 2 |
-| `😀` | Smiling face | 1 |
-| `⚠️` | Warning emoji | 2 |
+Unicode examples (can be entered directly):
 
-Accents, symbols and emojis can appear directly in text. Composite emojis may contain multiple code points and can be split by truncation. The original content and prepared text are logged when they differ. The Companion App and operating system control final rendering and expansion; full visible text is not guaranteed.
+- `°`, `é`, `😀`, `🚨`, `🔋`, `🏠`, `💧`, `🔥`, `✅`, `❌`: 1 code point each
+- `⚠️`, `❤️`, `👍🏻`, `🇲🇽`: 2 code points each
+- `👨‍👩‍👧‍👦`: 7 code points
 
-Missing or blank required text, a title containing a line separator, no recipients, or a reserved notification command cancels submission and is logged when the request reaches SNH. Invalid individual targets fail independently when other valid targets are supplied.
+Reserved messages:
 
-Use human-readable text only. SNH rejects messages beginning with `command_` and the exact reserved values `request_location_update`, `clear_badge`, `clear_notification`, `update_complications`, `update_widgets`, `kiosk_show_screensaver`, `remove_channel` and `TTS`. The same restriction applies to the prepared message. Send Companion App commands through the appropriate native Home Assistant notification action instead.
+- Match: Exact string or prefix, case-sensitive
+- Rejected prefix: `command_`
+- Rejected exact strings:
+  - `request_location_update`
+  - `clear_badge`
+  - `clear_notification`
+  - `update_complications`
+  - `update_widgets`
+  - `kiosk_show_screensaver`
+  - `remove_channel`
+  - `TTS`
+- Validation applies to both original and prepared message text.
+- Use the appropriate native Home Assistant notification action for Companion App commands.
 
 ## Duplicate and runaway automation protection
 
-An identical notification is defined by the original title, original message and destination notification entity. Comparison is case-sensitive for text and includes whitespace. Protection is independent for each destination, regardless of the originating automation or script.
+Identity of an identical notification:
 
-| Condition | Observable behavior |
-| --- | --- |
-| Duplicate destination in one request | Ignore additional occurrences and log a warning. |
-| Identical request in preceding 60 seconds | Suppress submission and log a warning. |
-| Third or subsequent identical request within a rolling 300-second window | Suppress submission and log an error. |
+- Original title
+- Original message
+- Destination notification entity
+- Text comparison: Case-sensitive; whitespace significant; before truncation
+- Originating automation or script: Irrelevant to identity
+- Scope: Independent for each destination
 
-The five-minute rule takes precedence. Suppressed requests count toward both windows. The current request counts toward the five-minute limit. A request exactly 60 or 300 seconds old is outside the corresponding window. Invalid or unsupported destinations and cancelled requests do not reserve a send slot. Recent protection history persists across restarts when storage is available and is not reset by clearing the notification log. These protection intervals are fixed for this version.
+Rules:
 
-## Submission and receipt behavior
+- Duplicate destination in one request:
+  - Action: Ignore additional occurrences
+  - Log severity: Warning
+- Identical request in preceding 60 seconds:
+  - Action: Suppress submission
+  - Status: `SUPPRESSED_DUPLICATE`
+  - Log severity: Warning
+- Third or subsequent identical request within a rolling 300-second window:
+  - Action: Suppress submission
+  - Status: `SUPPRESSED_RUNAWAY`
+  - Log severity: Error
 
-Each valid, unsuppressed destination is processed independently. SNH requests a receipt automatically and records matching receipt events asynchronously while the corresponding record exists. It does not wait for receipts or impose a receipt timeout. A missing receipt does not indicate failure; a receipt received after removal of its log record is ignored. Receipt availability depends on the Companion App and transport. A receipt does not establish display or reading.
+Window behavior:
 
-| Log status | Meaning |
-| --- | --- |
-| `SUBMISSION_COMPLETED` | Submission returned without a reported error; device receipt is not confirmed. |
-| `DEVICE_RECEIPT_CONFIRMED` | A matching Companion App receipt is recorded; display or reading is not confirmed. |
-| `SUBMISSION_FAILED` | Submission could not be performed or reported an error. |
-| `SUBMISSION_PENDING` | Submission has not completed. |
-| `SUBMISSION_INTERRUPTED` | Home Assistant stopped before a submission result was recorded. |
-| `CANCELLED_INVALID_REQUEST` | Required notification information is missing or invalid. |
-| `SUPPRESSED_DUPLICATE` | Identical request within the preceding 60 seconds. |
-| `SUPPRESSED_RUNAWAY` | More than two identical requests within the rolling 300-second window. |
-| `PARTIAL_FAILURE` | At least one destination failed; another has a different outcome (request summary). |
-| `MIXED_OUTCOMES` | Destinations have different recorded outcomes (request summary). |
+- Both windows are rolling; not fixed clock intervals.
+- The 300-second rule takes precedence.
+- Suppressed requests count toward both windows.
+- The current request counts toward the five-minute limit.
+- A request exactly 60 or 300 seconds old is outside the corresponding window.
+- Invalid or unsupported destinations and cancelled requests do not reserve a send slot.
+- Protection history persists across restarts when storage is available.
+- If history cannot be written: Best-effort in-memory protection continues.
+- Clearing the log does not reset protection history.
+- Configuration: Fixed intervals in this version.
 
-A matching receipt can update a previous submission status while preserving reported errors. Some underlying transport failures may not be visible to SNH. If log storage fails, SNH still attempts eligible submissions and reports the logging problem to the Home Assistant system log.
+## Notification log
 
-## Log configuration and management
+- Storage: Local, independent and persistent
+- Export format: UTF-8 TXT
+- Record order: Chronological storage order; clock changes may affect timestamps
+- Timestamp: Home Assistant local time with UTC offset
+- Records include:
+  - Request ID and timestamp
+  - Home Assistant context ID
+  - Originating automation or script, when reliably identifiable
+  - Original title and message
+  - Prepared title and message when different
+  - Destination entities and available device names, platforms and identifiers
+  - Submission outcomes, warnings and errors
+  - Matching receipt timestamps
+- Storage failure: SNH still attempts eligible submissions; the logging error is reported through the Home Assistant system log.
 
-Open Settings > Devices & services > Simple Notification Hub > Configure. An administrator account is required for configuration and log management.
+Destination and request statuses:
 
-| Setting | Default | Accepted values |
-| --- | ---: | --- |
-| Retention (hours) | 48 | Blank or a nonnegative whole number; zero or blank disables time-based expiration |
-| Maximum log size (MB) | 1,000 | Whole numbers from 256 to 5,000 |
+- `SUBMISSION_COMPLETED`: Submission returned without a reported error; device receipt is not confirmed.
+- `DEVICE_RECEIPT_CONFIRMED`: A matching Companion App receipt is recorded; display or reading is not confirmed.
+- `SUBMISSION_FAILED`: Submission could not be performed or reported an error.
+- `SUBMISSION_PENDING`: Submission has not completed.
+- `SUBMISSION_INTERRUPTED`: Home Assistant stopped before a submission result was recorded.
+- `CANCELLED_INVALID_REQUEST`: Required notification information is missing or invalid.
+- `SUPPRESSED_DUPLICATE`: Identical request within the preceding 60 seconds.
+- `SUPPRESSED_RUNAWAY`: More than two identical requests within the rolling 300-second window.
+- `PARTIAL_FAILURE`: At least one destination failed; another has a different outcome (request summary).
+- `MIXED_OUTCOMES`: Destinations have different recorded outcomes (request summary).
 
-One MB equals 1,000,000 bytes. The size limit always applies. Storage grows as needed; the limit is not reserved disk space. Oldest records are discarded first under capacity pressure, potentially with a small number of extra records. Retention cleanup occurs at startup, notification processing and configuration changes. Reducing limits can permanently remove older records. Leave sufficient disk space for logs, temporary exports and backups.
+A matching receipt can update a previous submission status while preserving reported errors. Some transport failures may not be visible to SNH.
 
-- Download notification log: Exports the retained records as `simple_notification_hub_log.txt` (UTF-8). The link expires after five minutes. Downloading includes all currently retained records and does not trigger retention cleanup.
-- Clear notification log: Requires confirmation and permanently removes retained records, but not recent runaway protection history.
-- Remove integration: Permanently removes the local log and protection history. Download required records before removal. Downloaded copies and backups are unaffected.
+## Configuration and log management
 
-The log includes Home Assistant local timestamps with UTC offset, request ID, original text, prepared text when different, destinations, outcomes, warnings, errors and matching receipt timestamps. The originating automation or script appears when reliably identifiable. Polling is disabled on initial configuration; changing the preference does not affect SNH functionality.
+Location: Settings > Devices & services > Simple Notification Hub > Configure
 
-The user is responsible for the notification content, recipients and access to logs, downloads and backups. SNH does not screen notification content for security or privacy, identify PII or redact sensitive information. See [limitations and considerations](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/limitations.md).
+Access: Administrator account required for configuration and log management
+
+Settings:
+
+- Retention (hours)
+  - Type: Nonnegative whole number or blank
+  - Default: 48
+  - Minimum: 0
+  - Zero or blank: Disable time-based expiration
+  - Maximum: No configured upper input limit
+- Maximum log size (MB)
+  - Type: Whole number
+  - Default: 1000
+  - Minimum: 256
+  - Maximum: 5000
+  - Unit: 1 MB = 1,000,000 bytes
+  - Allocation: On demand; not reserved disk space
+
+Retention behavior:
+
+- Size limit: Always applies, including indefinite retention
+- Capacity pressure: Oldest records discarded first; a small number of extra records may be removed
+- Time-based cleanup: Startup, notification processing and configuration changes
+- Size enforcement: Also applies to result and receipt updates as necessary
+- Storage limit excludes protection history and temporary exports
+- Download-triggered cleanup: None
+- Reducing limits: May permanently delete older records
+
+Management operations:
+
+- Download notification log
+  - Filename: `simple_notification_hub_log.txt`
+  - Contents: All records currently retained, including expired records not yet removed
+  - Link expiration: 5 minutes
+  - Retention cleanup: None
+  - Access: Authenticated administrator; do not share the signed link
+- Clear notification log
+  - Confirmation: Required
+  - Effect: Permanently remove retained records
+  - Runaway protection history: Preserved
+- Remove integration
+  - Confirmation: Required through the SNH removal option
+  - Effect: Permanently remove local log and protection history
+  - Downloaded copies and backups: Unaffected
+  - Reinstallation: Empty log and default settings
+  - Native removal: Same deletion behavior; SNH-specific warning may not appear
+  - Download any required records before removal.
+
+Polling:
+
+- Initial configuration: Disabled
+- User preference: Can be changed after configuration; preserved on restart and update
+- Effect on SNH functionality: None
+
+## User responsibilities
+
+- Select appropriate notification recipients and content.
+- Maintain supported Companion App versions and notification permissions.
+- Allow sufficient disk space for logs, temporary exports and backups.
+- Log capacity: Very large records that cannot fit may not be retained; eligible submissions continue.
+- Secure access to logs, downloads, backups and the Home Assistant installation.
+- SNH does not perform security or privacy screening of notification content, identify PII, or redact sensitive information.
 
 ## Usage documentation
 
-- [User guide](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/user-guide.md): Notification composition, examples and log management.
-- [Technical reference](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/technical-reference.md): Detailed action contract, protection rules and log statuses.
+- [Installation and configuration](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/installation.md)
+- [User guide](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/user-guide.md)
+- [Technical reference](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/technical-reference.md)
+- [Limitations and considerations](https://github.com/LayAlejandro/simple-notification-hub/blob/main/docs/limitations.md)

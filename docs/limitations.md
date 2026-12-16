@@ -4,7 +4,7 @@
 
 SNH submits a single-line title and a text message using the supported Companion App transport. The device's operating system controls the collapsed preview, expanded layout, notification permissions, display length, sounds and tap behavior. SNH cannot guarantee that a device displays the entire title or message or that tapping expands the notification. The project uses a conservative common text limit rather than a guaranteed native display length; see [action parameters](technical-reference.md#action-parameters).
 
-SNH does not process HTML or Markdown. The Companion App may interpret formatting characters according to its own behavior, and composite emojis may be split when truncated. Use short plain-text content for consistent results. No links, custom sounds, action buttons, attachments or critical notification overrides are exposed. Special Companion App command messages are rejected; see [reserved commands](technical-reference.md#action-parameters).
+SNH does not process HTML or Markdown. The Companion App may interpret formatting characters according to its own behavior, and composite emojis may be split when truncated. Use short plain-text content for consistent results. No links, custom sounds, action buttons, attachments or critical notification overrides are exposed. Special Companion App command messages are rejected; see [reserved commands](technical-reference.md#reserved-commands).
 
 ## Submission and receipts
 
@@ -12,7 +12,7 @@ SNH requests a receipt on each submitted notification. It does not wait, poll, r
 
 Home Assistant controls the existing local and cloud notification transports, including its own fallback behavior, transmission timeouts and provider restrictions. Devices that are powered off, disconnected, restricted by their operating system or unable to reach Home Assistant may not return receipts. SNH does not monitor device availability. Some provider errors may not be visible to SNH. See [log statuses](technical-reference.md#log-statuses).
 
-The initial release targets the supported versions listed in the [installation guide](installation.md#requirements). End-to-end compatibility is not certified. Users are responsible for keeping their Home Assistant and Companion Apps updated.
+SNH targets the supported versions listed in the [installation guide](installation.md#requirements). End-to-end compatibility is not certified. Users are responsible for keeping their Home Assistant and Companion Apps updated.
 
 ## Calling automations and runaway protection
 

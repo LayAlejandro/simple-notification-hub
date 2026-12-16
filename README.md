@@ -43,12 +43,12 @@ data:
 
 - [Installation and configuration](docs/installation.md)
 - [User guide](docs/user-guide.md)
-- [Technical reference](docs/technical-reference.md)
+- [Technical reference (human-readable)](docs/technical-reference.md)
 - [Limitations and considerations](docs/limitations.md)
 - [Developer guide](docs/developer-guide.md)
 - [Changelog](CHANGELOG.md)
 
-The [AI reference](docs/ai-reference.md) provides a generic, model-independent guide for AI systems generating Home Assistant automations and scripts that use SNH. The [llms.txt](llms.txt) index directs AI systems to the relevant usage documentation.
+The [AI reference](docs/ai-reference.md) presents the functional specifications in a structured, generic, model-independent format for AI systems assisting with Home Assistant automations and scripts that use SNH. The [llms.txt](llms.txt) index directs AI systems to this reference, the human-readable technical reference and other relevant usage documentation.
 
 ## License and support
 

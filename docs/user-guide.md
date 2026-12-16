@@ -19,18 +19,6 @@ data:
 
 Use double-quoted YAML strings and `\n` for line breaks. This avoids the need to manage the indentation of YAML multiline blocks. The YAML parser decodes the string before SNH receives it. Structural indentation and the surrounding quotation marks are not part of the text. Intentional spaces within the string count toward its length. Other valid YAML string styles and the visual action editor also work because SNH receives decoded text.
 
-| YAML text within double quotes | Decoded result | Unicode code points |
-| --- | --- | ---: |
-| `\n` | Line break | 1 |
-| `\t` | Horizontal tab | 1 |
-| `\"` | Double quotation mark | 1 |
-| `'` | Single quotation mark | 1 |
-| `\\` | Backslash | 1 |
-| `\u00B0` | ° | 1 |
-| `\u2026` | … | 1 |
-| `\U0001F600` | 😀 | 1 |
-| `\\n` | Literal backslash followed by n | 2 |
-
 For example:
 
 ```yaml
@@ -47,13 +35,7 @@ Temperature: 35°C
 
 Use native Unicode text, including accented letters, symbols and emojis. Composite emojis can contain several Unicode code points even if they display as one symbol.
 
-| Emoji | Code points |
-| --- | ---: |
-| 😀 🚨 🔋 🏠 💧 🔥 ✅ ❌ (each separately) | 1 |
-| ⚠️ ❤️ 👍🏻 🇲🇽 (each separately) | 2 |
-| 👨‍👩‍👧‍👦 | 7 |
-
-The title is a single line. The message can contain line breaks. Each decoded newline and space counts as one code point. SNH applies the limits and ellipsis described in the [technical reference](technical-reference.md#action-parameters). The Companion App and operating system determine the final rendering and expansion behavior.
+Use short, single-line titles and multiline messages as needed. See the [text composition reference](technical-reference.md#text-composition) for escape sequences, emoji counts and truncation rules.
 
 ## Manage the notification log
 
