@@ -1,5 +1,11 @@
 # Changelog
 
+## v.0.1.0 — Chismocita
+
+- Added a model-independent AI usage reference for Home Assistant automations and scripts.
+- Added an llms.txt index and linked the AI documentation from the README.
+- Updated the Chismocita link text and footer formatting.
+
 ## v.0.0.4 — Chismocita
 
 - Disabled polling automatically during initial configuration while preserving subsequent user preferences.

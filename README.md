@@ -48,12 +48,14 @@ data:
 - [Developer guide](docs/developer-guide.md)
 - [Changelog](CHANGELOG.md)
 
+The [AI reference](docs/ai-reference.md) provides a generic, model-independent guide for AI systems generating Home Assistant automations and scripts that use SNH. The [llms.txt](llms.txt) index directs AI systems to the relevant usage documentation.
+
 ## License and support
 
 The software is licensed under [GPLv3](LICENSE). The artwork is licensed under [CC BY-SA 4.0](branding/LICENSE.md). Report issues through the [GitHub issue tracker](https://github.com/LayAlejandro/simple-notification-hub/issues).
 
 If you find SNH useful, voluntary donations are welcome through [Buy Me a Coffee](https://buymeacoffee.com/TheBigOgre). All functionality is available without a donation.
 
-<sub>[Why Chismocita?](docs/chismocita.md)</sub>
+[Why we named it 'Chismocita'?](docs/chismocita.md)
 
 <sub>This integration was developed with the assistance of AI.</sub>

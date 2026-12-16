@@ -1,0 +1,16 @@
+# Simple Notification Hub
+
+> Simple Notification Hub (SNH) provides a unified text notification action for Android, iOS and iPadOS Companion App devices in Home Assistant, with persistent notification logging.
+
+Current reference version: v.0.1.0 (Chismocita), pre-release. Home Assistant Core 2026.12.0 or later is required. This model-independent index is for AI-assisted product usage, including generating Home Assistant automations and scripts. Use the documented public interface only; do not assume additional parameters or capabilities.
+
+## AI usage reference
+
+- [AI reference](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/ai-reference.md): Self-contained action contract, examples, text limits, protection rules, receipt behavior and log management.
+
+## User documentation
+
+- [Installation and configuration](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/installation.md): Requirements, installation and log settings.
+- [User guide](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/user-guide.md): Notification actions, text composition and log management.
+- [Technical reference](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/technical-reference.md): Public parameters, observable behavior and diagnostic statuses.
+- [Limitations and considerations](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/limitations.md): Compatibility, notification display, receipt limitations, user responsibility and storage considerations.
