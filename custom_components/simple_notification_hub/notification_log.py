@@ -42,6 +42,20 @@ class DownloadBusy(RuntimeError):
     """Another download is in progress."""
 
 
+class DamagedSegment(sqlite3.DatabaseError):
+    """A segment contains invalid records or fails its integrity check."""
+
+
+def decode_record(data):
+    try:
+        value = json.loads(data)
+        if not isinstance(value, dict) or not isinstance(value.get("timestamp"), str):
+            raise ValueError("Invalid record")
+        return value
+    except (TypeError, ValueError) as exc:
+        raise DamagedSegment("Invalid stored record") from exc
+
+
 class SegmentedLog:
     """Reusable bounded storage. Metadata is cached; only affected files are opened."""
 
@@ -88,12 +102,26 @@ class SegmentedLog:
         else:
             self.report(f"{self.path.name}: damaged segment {path.name} isolated from active log ({type(exc).__name__})")
 
+    @staticmethod
+    def _verify(con):
+        if con.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise DamagedSegment("SQLite integrity check failed")
+        # Validate the shape needed by the text renderer, without loading all rows.
+        if con.execute("""SELECT 1 FROM records WHERE CASE WHEN json_valid(data)
+            THEN coalesce(json_type(data), '') != 'object'
+              OR coalesce(json_type(data, '$.timestamp'), '') != 'text'
+            ELSE 1 END LIMIT 1""").fetchone():
+            raise DamagedSegment("Invalid stored record")
+
     def _load(self):
+        self.segments.clear()
         for path in sorted(self.path.glob("seg-*.sqlite3")):
             if not _SEGMENT.fullmatch(path.name):
                 continue
             try:
-                with database(path, readonly=True) as con:
+                # A writable connection lets SQLite recover a hot rollback journal.
+                with database(path) as con:
+                    self._verify(con)
                     self._refresh(path, con)
             except sqlite3.DatabaseError as exc:
                 if self._damaged(exc):
@@ -104,7 +132,7 @@ class SegmentedLog:
 
     @staticmethod
     def _damaged(exc):
-        return ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB) or any(text in str(exc).lower() for text in ("malformed", "no such table: records"))
+        return isinstance(exc, DamagedSegment) or ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB) or any(text in str(exc).lower() for text in ("malformed", "no such table: records"))
 
     def _remove(self, path):
         path.unlink(missing_ok=True)
@@ -139,7 +167,7 @@ class SegmentedLog:
                 total -= self.segments[path][2]
                 self._remove(path)
 
-    def append(self, record):
+    def append(self, record, *, retry=True):
         with self.lock:
             self._ready()
             data = encoded(record)
@@ -160,7 +188,9 @@ class SegmentedLog:
                 if not self._damaged(exc):
                     raise
                 self._quarantine(path, exc)
-                return self.append(record)
+                if not retry:
+                    raise
+                return self.append(record, retry=False)
             self.cleanup(age=False)
             return path if path in self.segments else None
 
@@ -174,7 +204,7 @@ class SegmentedLog:
                         row = con.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
                         if row is None:
                             continue
-                        record = json.loads(row[0])
+                        record = decode_record(row[0])
                         new = transform(record)
                         if new is None:
                             con.execute("DELETE FROM records WHERE id=?", (key,))
@@ -200,6 +230,7 @@ class SegmentedLog:
                 try:
                     with database(path, readonly=True) as source, database(directory / path.name) as target:
                         source.backup(target)
+                        self._verify(target)
                 except sqlite3.DatabaseError as exc:
                     (directory / path.name).unlink(missing_ok=True)
                     if not self._damaged(exc):
@@ -209,8 +240,15 @@ class SegmentedLog:
     def clear(self):
         with self.lock:
             self._ready()
-            for path in list(self.segments):
-                self._remove(path)
+            # Include recognized segments excluded from the index when isolation failed.
+            for path in self.path.glob("seg-*.sqlite3"):
+                if _SEGMENT.fullmatch(path.name):
+                    self._remove(path)
+            for artifact in self.path.glob("seg-*.sqlite3-*"):
+                base, _, suffix = artifact.name.rpartition("-")
+                if suffix in ("journal", "wal", "shm") and _SEGMENT.fullmatch(base):
+                    artifact.unlink(missing_ok=True)
+            self.segments.clear()
             quarantine = self.path / "quarantine"
             if quarantine.exists():
                 shutil.rmtree(quarantine)
@@ -253,7 +291,7 @@ class Snapshot:
                     self.connection.close()
                     self.connection = self.cursor = None
                     continue
-                self.buffer = render_record(json.loads(row[0])).encode("utf-8", errors="backslashreplace")
+                self.buffer = render_record(decode_record(row[0])).encode("utf-8", errors="backslashreplace")
             return bytes(output)
 
     def close(self):
@@ -264,7 +302,12 @@ class Snapshot:
             try:
                 if self.connection is not None:
                     self.connection.close()
-                shutil.rmtree(self.directory, ignore_errors=True)
+                try:
+                    shutil.rmtree(self.directory)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    _LOGGER.error("SNH: unable to remove temporary download snapshot (%s)", type(exc).__name__)
             finally:
                 self.release()
 
@@ -429,6 +472,16 @@ class LogStore:
                         "title": record["sent_title"], "message": record["sent_message"], "status": PENDING}
                 self.pending[tag] = item
 
+    def discard_pending(self, record):
+        """Finalize reservations abandoned by a cancelled or interrupted request."""
+        with self.state_lock:
+            if self.closed:
+                return
+            for dest in record["destinations"]:
+                tag = dest.get("tag")
+                if tag in self.pending:
+                    self.result(tag, FAILED, "Submission interrupted", record, dest)
+
     def result(self, tag, status, error=None, context=None, destination=None):
         with self.state_lock:
             if self.closed:
@@ -442,16 +495,22 @@ class LogStore:
                     self.diagnostic(FAILED, error or "Submission failed", context, destination)
                     if item:
                         if item.get("receipt_at"):
-                            self.notifications.append(item)
+                            self._append_notification(item)
                     else:
                         # A delayed local push failure invalidates an unconfirmed submission.
                         self.notifications.change(tag, lambda row: row if row.get("receipt_at") else None)
                 elif item:
                     if item["status"] != RECEIVED:
                         item["status"] = SUBMITTED
-                    self.notifications.append(item)
+                    self._append_notification(item)
             except _ERRORS as exc:
                 self._storage_error(f"Notification result could not be recorded ({type(exc).__name__})")
+
+    def _append_notification(self, item):
+        with self.notifications.lock:
+            days = self.notifications.days
+            if not days or item["epoch"] > time.time() - days * 86400:
+                self.notifications.append(item)
 
     def receipt(self, tag, receipt_at, device_id):
         def received(row):
@@ -544,8 +603,11 @@ class LogStore:
     def start(self):
         with self.state_lock:
             try:
-                self.path.mkdir(parents=True, exist_ok=True)
-                shutil.rmtree(self.path / "temporary", ignore_errors=True)
+                self.path.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self.path.chmod(0o700)
+                temporary = self.path / "temporary"
+                if temporary.exists():
+                    shutil.rmtree(temporary)
             except OSError as exc:
                 self._storage_error(f"Storage initialization failed ({type(exc).__name__})")
             for log in (self.diagnostics, self.notifications):
@@ -625,9 +687,16 @@ class LogStore:
                 self.active_snapshot = Snapshot(directory, kind, self.download_lock.release)
                 return self.active_snapshot
         except BaseException:
-            if directory is not None:
-                shutil.rmtree(directory, ignore_errors=True)
-            self.download_lock.release()
+            try:
+                if directory is not None:
+                    try:
+                        shutil.rmtree(directory)
+                    except FileNotFoundError:
+                        pass
+                    except OSError as exc:
+                        self._native_error(f"Unable to remove incomplete download snapshot ({type(exc).__name__})")
+            finally:
+                self.download_lock.release()
             raise
 
     def close(self):

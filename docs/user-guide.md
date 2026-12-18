@@ -50,7 +50,7 @@ Both log submenus have a **Back to main menu** option.
 
 Both download links expire after five minutes; reopen the option to obtain a new link. Housekeeping runs before preparing the selected log's snapshot. Only one download can run at a time; wait for the active download to finish before requesting another. Additional temporary disk space is required.
 
-Clearing either log leaves the other log and recent runaway protection history intact. Previously downloaded files are unaffected.
+Clearing either log leaves the other log and recent runaway protection history intact. Previously downloaded files are unaffected. An active download retains the records in its prepared snapshot even if the live log is cleared.
 
 Use the request ID to correlate a submitted notification with related diagnostic events. See the [log reference](technical-reference.md#log-records) for record fields and meanings. Before building automations that intentionally repeat notifications, review [runaway automation protection](technical-reference.md#runaway-automation-protection).
 
@@ -58,3 +58,7 @@ Use the request ID to correlate a submitted notification with related diagnostic
 ## Configure automation protection
 
 Use **Configure > Automation protection settings**. The defaults suppress identical requests within 60 seconds and suppress the third or subsequent identical request within a rolling five-minute window. Adjust the duplicate interval (0–600 seconds), runaway interval (0–60 minutes) and runaway threshold (2–20 requests) for your automations. Set either interval to zero to disable it independently. The runaway rule takes precedence when both apply. Settings are applied when saved; recent valid requests continue to count even when protection was disabled. Review [the detailed rules](technical-reference.md#runaway-automation-protection) before changing settings for recurring notifications.
+
+## Uninstall SNH
+
+Follow the [complete uninstallation procedure](installation.md#remove-the-integration) to remove the configuration, local data and Marketplace package, and restart Home Assistant. Review automations and scripts that call SNH before removing it.

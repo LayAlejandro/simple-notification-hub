@@ -18,7 +18,7 @@ from .const import (CONF_RETENTION, CONF_SIZE, CONF_DIAGNOSTIC_SIZE, DEFAULT_RET
                     CONF_DUPLICATE_SECONDS, CONF_RUNAWAY_MINUTES, CONF_RUNAWAY_THRESHOLD,
                     DEFAULT_DUPLICATE_SECONDS, DEFAULT_RUNAWAY_MINUTES, DEFAULT_RUNAWAY_THRESHOLD)
 from .model import reserved, single_line, truncate
-from .notification import error_text, resolve, submit
+from .notification import DestinationError, error_text, resolve, submit
 from .notification_log import DownloadBusy, LogStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,9 +39,13 @@ class Hub:
         self.hass = hass
         self.store = store
         self.closed = False
+        self.options_lock = asyncio.Lock()
 
     async def diagnostic(self, event, details, record=None, dest=None, severity="ERROR"):
-        await self.hass.async_add_executor_job(self.store.diagnostic, event, details, record, dest, severity)
+        try:
+            await self.hass.async_add_executor_job(self.store.diagnostic, event, details, record, dest, severity)
+        except Exception as exc:
+            _LOGGER.error("SNH could not record %s (%s)", event, type(exc).__name__)
 
     async def send(self, call: ServiceCall):
         if self.closed:
@@ -101,7 +105,7 @@ class Hub:
             entity = dest["entity"]
             try:
                 if call.context.user_id and (user is None or not user.permissions.check_entity(entity, POLICY_CONTROL)):
-                    raise ValueError("Caller does not have permission to control this entity")
+                    raise DestinationError("Caller does not have permission to control this entity")
                 target = resolve(self.hass, entity)
                 targets[entity] = target
                 dest.update(platform=target.platform, device_id=target.device_id,
@@ -109,7 +113,21 @@ class Hub:
             except Exception as exc:
                 dest["status"] = FAILED
                 await self.diagnostic(FAILED, error_text(exc), record, dest)
-        await self.hass.async_add_executor_job(self.store.prepare, record)
+        # Executor work can finish after its awaiting automation is cancelled.
+        # Keep the reservation history, but discard unsent pending records.
+        prepared = self.hass.async_add_executor_job(self.store.prepare, record)
+        try:
+            await asyncio.shield(prepared)
+        except asyncio.CancelledError:
+            def discard(done):
+                if not done.cancelled():
+                    done.exception()  # retrieve any worker exception
+                self.hass.async_add_executor_job(self.store.discard_pending, record)
+            prepared.add_done_callback(discard)
+            raise
+        except Exception:
+            await self.hass.async_add_executor_job(self.store.discard_pending, record)
+            raise
         if self.closed:
             return
 
@@ -120,7 +138,10 @@ class Hub:
 
             async def update(status, error=None):
                 if not self.closed:
-                    await self.hass.async_add_executor_job(self.store.result, tag, status, error, record, dest)
+                    try:
+                        await self.hass.async_add_executor_job(self.store.result, tag, status, error, record, dest)
+                    except Exception as exc:
+                        await self.diagnostic("STORAGE_ERROR", f"Unable to record submission result ({type(exc).__name__})", record, dest)
 
             async def fallback_failure(error):
                 await update(FAILED, error)
@@ -135,7 +156,14 @@ class Hub:
             else:
                 await update(SUBMITTED)
 
-        await asyncio.gather(*(send_one(dest) for dest in record["destinations"]))
+        try:
+            await asyncio.gather(*(send_one(dest) for dest in record["destinations"]))
+        finally:
+            # Covers cancellation before an individual send coroutine starts.
+            try:
+                await asyncio.shield(self.hass.async_add_executor_job(self.store.discard_pending, record))
+            except Exception as exc:
+                await self.diagnostic("STORAGE_ERROR", f"Unable to finalize pending submissions ({type(exc).__name__})", record)
 
     async def received(self, event):
         if self.closed:
@@ -257,9 +285,19 @@ async def async_setup_entry(hass, entry):
 
 async def update_options(hass, entry):
     hub = entry.runtime_data
-    await hass.async_add_executor_job(hub.store.configure, entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
-                                     entry.options.get(CONF_SIZE, DEFAULT_SIZE), entry.options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE),
-                                     *protection_options(entry.options))
+    # Serialize listeners and read the latest options only after acquiring the lock.
+    async with hub.options_lock:
+        if hub.closed:
+            return
+        options = entry.options
+        future = hass.async_add_executor_job(hub.store.configure, options.get(CONF_RETENTION, DEFAULT_RETENTION),
+                                             options.get(CONF_SIZE, DEFAULT_SIZE), options.get(CONF_DIAGNOSTIC_SIZE, DEFAULT_DIAGNOSTIC_SIZE),
+                                             *protection_options(options))
+        try:
+            await asyncio.shield(future)
+        except asyncio.CancelledError:
+            await asyncio.shield(future)
+            raise
 
 
 async def async_unload_entry(hass, entry):
@@ -276,4 +314,4 @@ async def async_remove_entry(hass, entry):
     try:
         await hass.async_add_executor_job(LogStore.remove, log_path(hass, entry))
     except OSError:
-        _LOGGER.error("SNH could not delete its local log directory; remove it manually")
+        _LOGGER.error("SNH could not delete its local log directory %s; remove it manually after uninstalling", log_path(hass, entry))

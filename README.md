@@ -27,7 +27,7 @@ Simplicity is the project's fundamental design principle. SNH is not intended to
 
 ## Installation
 
-Install SNH as a custom integration repository through Home Assistant Marketplace, then add the integration in Settings > Devices & services. See the [installation guide](docs/installation.md) for the complete procedure and supported versions.
+Install SNH as a custom integration repository through Home Assistant Marketplace, then add the integration in Settings > Devices & services. See the [installation guide](docs/installation.md) for the complete installation and uninstallation procedures and supported versions.
 
 ## Quick example
 

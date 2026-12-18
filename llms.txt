@@ -2,7 +2,7 @@
 
 > Simple Notification Hub (SNH) provides a unified text notification action for Android, iOS and iPadOS Companion App devices in Home Assistant, with independent, persistent notification and diagnostic logs.
 
-Current reference version: v.0.3.0 (Chismocita). Home Assistant Core 2026.12.0 or later is required. This model-independent index is for AI-assisted product usage, including generating Home Assistant automations and scripts. Use the documented public interface only; do not assume additional parameters or capabilities.
+Current reference version: v.0.4.0 (Chismocita). Home Assistant Core 2026.12.0 or later is required. This model-independent index is for AI-assisted product usage, including generating Home Assistant automations and scripts. Use the documented public interface only; do not assume additional parameters or capabilities.
 
 ## AI usage reference
 
@@ -10,7 +10,7 @@ Current reference version: v.0.3.0 (Chismocita). Home Assistant Core 2026.12.0 o
 
 ## User documentation
 
-- [Installation and configuration](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/installation.md): Requirements, installation, log settings and automation protection settings.
+- [Installation and configuration](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/installation.md): Requirements, installation, complete uninstallation, log settings and automation protection settings.
 - [User guide](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/user-guide.md): Notification actions, text composition, log management and automation protection.
 - [Technical reference](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/technical-reference.md): Comprehensive human-readable functional specification, including parameters, requirements, limits, observable behavior and diagnostic statuses.
 - [Limitations and considerations](https://raw.githubusercontent.com/LayAlejandro/simple-notification-hub/main/docs/limitations.md): Compatibility, notification display, receipt limitations, user responsibility and storage considerations.

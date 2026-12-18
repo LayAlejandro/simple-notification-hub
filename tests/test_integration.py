@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -110,7 +111,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(title), 40)
             self.assertEqual(message, "Line 1\nLine 2")
             if target.entity == "notify.bad":
-                raise ValueError("No connection")
+                raise self.adapter.DestinationError("No connection")
         with patch.object(self.integration, "resolve", side_effect=lambda hass, entity: self.target(entity)), \
              patch.object(self.integration, "submit", side_effect=transport) as submit:
             await self.hub.send(self.call(entity_id=["notify.good", "notify.bad", "notify.good"], title="A" * 45,
@@ -171,7 +172,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             await self.adapter.submit(self.hass, target, "Title", "Body", "snh:local", failure)
             local_payload, fallback = channel.async_send_notification.call_args.args
             self.assertTrue(local_payload["data"]["confirmation"])
-            cloud.side_effect = ValueError("fallback failed")
+            cloud.side_effect = self.adapter.DestinationError("fallback failed")
             await fallback(local_payload)
             failure.assert_awaited_once_with("fallback failed")
 
@@ -285,6 +286,129 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             await self.hub.send(self.call(entity_id="notify.phone", title="Title", message="Body"))
             self.assertEqual(send.await_count, 3)
         self.assertIn("At least 4 identical requests within 3600 seconds", self.export("diagnostics"))
+
+    async def test_diagnostic_failure_does_not_block_submission(self):
+        with patch.object(self.store, "diagnostic", side_effect=RuntimeError("disk failure")), \
+             patch.object(self.integration, "resolve", return_value=self.target("notify.phone")), \
+             patch.object(self.integration, "submit", new_callable=AsyncMock) as send:
+            await self.hub.send(self.call(entity_id="notify.phone", title="Title", message="Body", unsupported=True))
+            send.assert_awaited_once()
+        self.assertIn("notify.phone", self.export("notifications"))
+
+    async def test_cancel_during_executor_preparation(self):
+        started, release = threading.Event(), threading.Event()
+        original = self.store.prepare
+        def paused(record):
+            started.set()
+            if not release.wait(3):
+                raise RuntimeError("test timed out")
+            original(record)
+        with patch.object(self.store, "prepare", side_effect=paused), \
+             patch.object(self.integration, "resolve", return_value=self.target("notify.phone")), \
+             patch.object(self.integration, "submit", new_callable=AsyncMock) as send:
+            task = asyncio.create_task(self.hub.send(self.call(entity_id="notify.phone", title="Title", message="Body")))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
+            for _ in range(300):
+                if "Submission interrupted" in self.export("diagnostics"):
+                    break
+                await asyncio.sleep(.01)
+            self.assertFalse(self.store.pending)
+            self.assertIn("Submission interrupted", self.export("diagnostics"))
+            send.assert_not_awaited()
+
+    async def test_concurrent_option_updates_keep_latest(self):
+        started, release = threading.Event(), threading.Event()
+        original = self.store.configure
+        def paused(*args):
+            if args[0] == 1:
+                started.set()
+                if not release.wait(3):
+                    raise RuntimeError("test timed out")
+            original(*args)
+        entry = NS(runtime_data=self.hub, options={"retention_days": 1})
+        with patch.object(self.store, "configure", side_effect=paused):
+            first = asyncio.create_task(self.integration.update_options(self.hass, entry))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                entry.options = {"retention_days": 20, "duplicate_seconds": 30}
+                second = asyncio.create_task(self.integration.update_options(self.hass, entry))
+                await asyncio.sleep(0)
+                self.assertFalse(second.done())
+            finally:
+                release.set()
+            await asyncio.gather(first, second)
+        self.assertEqual(self.store.notifications.days, 20)
+        self.assertEqual(self.store.duplicate_seconds, 30)
+
+    async def test_download_authorization_conflict_and_stream_failure(self):
+        view = self.integration.DownloadView()
+        self.hass.data[self.const.DOMAIN] = self.hub
+        class Request(dict):
+            pass
+        request = Request(user=NS(is_admin=False))
+        request.app = {"hass": self.hass}
+        with self.assertRaises(self.integration.web.HTTPForbidden):
+            await view.get(request, "notifications")
+        request["user"].is_admin = True
+        with self.assertRaises(self.integration.web.HTTPNotFound):
+            await view.get(request, "invalid")
+        with self.store.snapshot("notifications"):
+            # Simulated HTTP errors share a class; use a distinct conflict error.
+            class Conflict(Exception):
+                def __init__(self, **kwargs): pass
+            with patch.object(self.integration.web, "HTTPConflict", Conflict):
+                with self.assertRaises(Conflict):
+                    await view.get(request, "diagnostics")
+        response = NS(prepare=AsyncMock(), write=AsyncMock(side_effect=ConnectionError()), write_eof=AsyncMock())
+        with patch.object(self.integration.web, "StreamResponse", Mock(return_value=response), create=True):
+            with self.assertRaises(ConnectionError):
+                await view.get(request, "notifications")
+        self.assertFalse(self.store.download_lock.locked())
+        self.assertEqual(list((self.store.path / "temporary").iterdir()), [])
+        response.write.side_effect = None
+        with patch.object(self.integration.web, "StreamResponse", Mock(return_value=response), create=True):
+            self.assertIs(await view.get(request, "diagnostics"), response)
+        self.assertFalse(self.store.download_lock.locked())
+
+    async def test_reload_and_remove_lifecycle(self):
+        self.hass.config = NS(path=lambda *args: str(Path(self.tmp.name).joinpath(*args)))
+        handlers = {}
+        self.hass.services = NS(async_register=lambda domain, name, fn: handlers.update({(domain, name): fn}),
+                                has_service=lambda domain, name: (domain, name) in handlers,
+                                async_remove=lambda domain, name: handlers.pop((domain, name), None))
+        callbacks = []
+        unsubscribe = Mock()
+        self.hass.bus = NS(async_listen=Mock(return_value=unsubscribe))
+        self.hass.http = NS(register_view=Mock())
+        entry = NS(entry_id="entry", options={}, async_on_unload=callbacks.append, add_update_listener=Mock(return_value=Mock()))
+        await self.integration.async_setup(self.hass, {})
+        for _ in range(2):
+            await self.integration.async_setup_entry(self.hass, entry)
+            self.assertEqual(len(handlers), 1)
+            self.assertEqual(len(callbacks), 2)
+            await self.integration.async_unload_entry(self.hass, entry)
+            for callback in callbacks:
+                callback()
+            callbacks.clear()
+            self.assertFalse(handlers)
+            self.assertNotIn(self.const.DOMAIN, self.hass.data)
+        self.assertEqual(unsubscribe.call_count, 2)
+        self.assertEqual(self.hass.http.register_view.call_count, 1)
+        await self.integration.async_remove_entry(self.hass, entry)
+        self.assertFalse(self.integration.log_path(self.hass, entry).exists())
+
+    def test_arbitrary_exception_text_is_not_exported(self):
+        for error in (ValueError("secret-token"), self.adapter.HomeAssistantError("secret-token")):
+            self.assertNotIn("secret-token", self.adapter.error_text(error))
+        error = self.adapter.HomeAssistantError("secret-token")
+        error.translation_key = "timeout_sending_notification"
+        self.assertEqual(self.adapter.error_text(error), "Notification submission timed out")
 
     def test_unexpected_exception_context(self):
         try:

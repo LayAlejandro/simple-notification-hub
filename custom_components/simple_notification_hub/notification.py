@@ -14,6 +14,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 _LOGGER = logging.getLogger(__name__)
 
 
+class DestinationError(ValueError):
+    """A controlled, safe-to-log destination validation error."""
+
+
 @dataclass
 class Destination:
     entity: str
@@ -26,10 +30,10 @@ class Destination:
 def resolve(hass, entity_id: str) -> Destination:
     entity = er.async_get(hass).async_get(entity_id)
     if not entity or entity.domain != "notify" or entity.platform != mobile.DOMAIN or entity.disabled_by:
-        raise ValueError("Target is not an enabled Companion App notification entity")
+        raise DestinationError("Target is not an enabled Companion App notification entity")
     entry = hass.config_entries.async_get_entry(entity.config_entry_id) if entity.config_entry_id else None
     if not entry or entry.domain != mobile.DOMAIN:
-        raise ValueError("Companion App registration is unavailable")
+        raise DestinationError("Companion App registration is unavailable")
     registration = entry.data
     os_name = str(registration.get(mobile.ATTR_OS_NAME, "")).lower()
     model = str(registration.get(mobile.ATTR_MODEL, "")).lower()
@@ -38,9 +42,9 @@ def resolve(hass, entity_id: str) -> Destination:
     elif os_name in ("ios", "ipados", "iphone os"):
         platform = "iPadOS" if os_name == "ipados" or "ipad" in model else "iOS"
         if model.startswith(("mac", "applewatch", "watch", "appletv", "tv")):
-            raise ValueError("Companion App platform is outside the supported mobile platforms")
+            raise DestinationError("Companion App platform is outside the supported mobile platforms")
     else:
-        raise ValueError("Unsupported Companion App platform")
+        raise DestinationError("Unsupported Companion App platform")
     device = dr.async_get(hass).async_get(entity.device_id) if entity.device_id else None
     name = (device.name_by_user or device.name if device else None) or entry.title
     return Destination(entity_id, entry, platform, entity.device_id, name)
@@ -49,8 +53,21 @@ def resolve(hass, entity_id: str) -> Destination:
 def error_text(exc: Exception) -> str:
     # HA errors usually include a translated explanation. Do not dump registration
     # data, HTTP request bodies or URLs (which may contain transport credentials).
-    if isinstance(exc, (HomeAssistantError, ValueError)):
+    if isinstance(exc, DestinationError):
         return str(exc)
+    if isinstance(exc, HomeAssistantError):
+        messages = {
+            "rate_limit_exceeded_sending_notification": "Notification provider rate limit exceeded",
+            "timeout_sending_notification": "Notification submission timed out",
+            "error_sending_notification": "Notification provider reported a submission error",
+            "device_not_connected_for_local_push_notifications": "Device is not connected for local push",
+        }
+        key = getattr(exc, "translation_key", None)
+        if key in messages:
+            return messages[key]
+    # Do not trust arbitrary exception strings, even ValueError or HA errors.
+    if isinstance(exc, TimeoutError):
+        return "Notification submission timed out"
     frames = traceback.extract_tb(exc.__traceback__)
     if frames:
         frame = frames[-1]
@@ -68,14 +85,14 @@ async def submit(hass, target: Destination, title: str, message: str, tag: str, 
     registration = target.entry.data
     webhook_id = registration[mobile.ATTR_WEBHOOK_ID]
     app_data = hass.data.get(mobile.DOMAIN, {})
-    if webhook_id not in app_data.get(mobile.DATA_CONFIG_ENTRIES, {}):
-        raise ValueError("Companion App registration is not active")
+    if app_data.get(mobile.DATA_CONFIG_ENTRIES, {}).get(webhook_id) is not target.entry:
+        raise DestinationError("Companion App registration is not active")
     payload = {"title": title, "message": message, "data": {"confirmation": True, "tag": tag}}
     session = async_get_clientsession(hass)
 
     async def cloud(data):
         if mobile.ATTR_PUSH_URL not in registration.get(mobile.ATTR_APP_DATA, {}):
-            raise ValueError("Device is not connected to local push and has no cloud push registration")
+            raise DestinationError("Device is not connected to local push and has no cloud push registration")
         await _send_message(session, target.entry.title, registration, data)
 
     async def fallback(data):

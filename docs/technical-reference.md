@@ -1,6 +1,6 @@
 # Technical reference
 
-Version: v.0.3.0 (Chismocita)
+Version: v.0.4.0 (Chismocita)
 
 Simple Notification Hub (SNH) provides a single Home Assistant action for text notifications to Android, iOS and iPadOS Companion App devices and maintains separate persistent Notification and Diagnostic Logs. The calling automation or script determines the content, recipients, language, timing and conditions.
 
@@ -130,7 +130,7 @@ Select **Notification Log** or **Diagnostic Log** from Configure to open its own
 
 Both downloads perform housekeeping before preparing a consistent snapshot of the selected log. Only one download across both logs may be active at a time. A concurrent request is rejected until the active download completes or is cancelled. Links expire after five minutes; authenticated administrator access is required. Downloaded contents reflect the snapshot, not subsequent writes or receipt updates. Downloads require temporary free space for the selected log in addition to normal log storage; see [disk space and backups](limitations.md#disk-space-and-backups).
 
-Previously downloaded files and backups are unaffected by clearing or removal. Native Home Assistant removal also deletes the data but may not display the SNH-specific warning. Reinstallation starts with empty logs and default settings. See the [user guide](user-guide.md#manage-the-logs) and [installation guide](installation.md#remove-the-integration).
+Previously downloaded files and backups are unaffected by clearing or removal. An active download uses its existing snapshot until completion, cancellation or integration unload. Native Home Assistant removal invokes the same deletion hook but may not display the SNH-specific warning. Complete uninstallation also requires removing the Marketplace package, restarting Home Assistant and checking for residual SNH files and action references. Reinstallation starts with empty logs and default settings. See the [user guide](user-guide.md#manage-the-logs) and [installation guide](installation.md#remove-the-integration).
 
 ## Log records
 
@@ -138,7 +138,7 @@ Both logs are local and persistent. Timestamps use Home Assistant local time wit
 
 ### Notification Log
 
-One record per successfully submitted destination contains the request ID and timestamp, source when available, notification entity, platform, transmitted title and message, submission status and receipt timestamp when available. Original untruncated text, warnings, failed submissions and suppressed requests are not included. A matching receipt updates the existing record; clearing or rotating the record prevents subsequent receipt updates from recreating it.
+One record per successfully submitted destination contains the request ID and timestamp, source when available, notification entity, platform, transmitted title and message, submission status and receipt timestamp when available. Original untruncated text, warnings, failed submissions and suppressed requests are not included. A matching receipt updates the existing record; clearing or rotating the record prevents subsequent receipt updates from recreating it. Pending submissions abandoned by cancellation are finalized as interrupted failures; a successful result already outside the current time-based retention window is not added.
 
 | Status | Meaning |
 | --- | --- |
@@ -159,9 +159,9 @@ Each warning or error is stored once per event, with timestamp, severity, event 
 | `INVALID_DESTINATION` | Error | Invalid or empty list item |
 | `INVALID_REQUEST` | Error | Missing or invalid required input |
 | `RESERVED_COMMAND` | Error | Rejected Companion App command |
-| `SUBMISSION_FAILED` | Error | Reported destination resolution or submission error |
+| `SUBMISSION_FAILED` | Error | Reported destination resolution or submission error, including interrupted submission |
 | `STORAGE_ERROR` | Error | Storage or download preparation failure |
-| `INTERNAL_ERROR` | Error | Unexpected processing error |
+| `INTERNAL_ERROR` | Error | Unexpected processing error; diagnostic details avoid arbitrary transport exception text |
 
 A failed submission to one destination does not prevent submission to another. SNH does not return a response or attempt corrective actions. In case of storage failure, eligible submissions continue, but log records may be missing. See [limitations and considerations](limitations.md#submission-and-receipts).
 

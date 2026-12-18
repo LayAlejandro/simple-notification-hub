@@ -53,13 +53,19 @@ To download or clear either log, open its **Notification Log** or **Diagnostic L
 
 ## Remove the integration
 
-**Removal permanently deletes the local Notification Log, Diagnostic Log and runaway protection history.** Download any records you wish to keep first.
+**Removal permanently deletes the local Notification Log, Diagnostic Log, temporary data and runaway protection history.** Download any records you wish to keep first.
 
-1. Open the SNH integration's **Configure** menu.
-2. Select **Remove integration**.
-3. Read the warning, enable the confirmation option and submit.
-4. If you also wish to remove the installed integration files, uninstall the package from Marketplace.
+Removing the configuration entry and uninstalling the Marketplace package are separate operations. To uninstall SNH completely:
 
-Home Assistant also provides a native integration removal command. It invokes the same deletion hook, but its standard confirmation may not show the SNH-specific warning. Reinstalling the integration starts with empty logs and uses the default configuration. Existing backups and previously downloaded files are not deleted by SNH.
+1. Download any required records. Review automations, scripts and other configurations that call `simple_notification_hub.send`; replace or remove those calls before uninstalling. Disable any affected automation until its configuration is corrected.
+2. Open **Settings > Devices & services > Simple Notification Hub > Configure** and select **Remove integration**. Read the warning, enable the confirmation option and submit. Home Assistant's native integration removal command also invokes the deletion hook, but its confirmation may not display the SNH-specific warning.
+3. Open **Settings > Marketplace**, find Simple Notification Hub, open its three-dot menu, select **Uninstall** and confirm. If Home Assistant already offered to uninstall the package when you removed the integration, verify that the package is no longer installed instead of repeating the operation.
+4. Restart Home Assistant to unload any remaining integration code and HTTP routes from memory.
+5. Verify that the SNH configuration entry is absent from **Devices & services**, the package is no longer installed in Marketplace, and `simple_notification_hub.send` is no longer available in **Developer tools > Actions**. The repository can remain visible in the Marketplace catalog without being installed.
+6. If uninstalling was incomplete, inspect the Home Assistant configuration directory using an authorized file manager or terminal. The installed package directory `custom_components/simple_notification_hub/` and the SNH data directory `.storage/simple_notification_hub/` should be absent. If a removal error left either directory behind, remove only those SNH-specific directories after confirming the integration and package are removed. Restart Home Assistant again if you removed residual files. Do not edit or delete Home Assistant's shared `.storage` files.
 
-If Home Assistant reports a local storage deletion error, an administrator can remove the residual directory `.storage/simple_notification_hub/` in the Home Assistant configuration directory after removing the integration.
+SNH does not install separate YAML configuration, dashboard resources or Python packages. Existing automations, scripts, previously downloaded files and backups are not deleted by SNH. Retain or remove those copies separately as needed. Marketplace-managed repository metadata and shared Home Assistant system logs are not SNH data and should not be deleted manually.
+
+For a clean reinstallation, finish the uninstallation and restart before installing again through Marketplace. Restart if requested, then add and configure SNH. A new configuration entry uses the default settings and empty logs. A normal supported update does not require deleting the integration or its logs.
+
+See the [Marketplace uninstallation procedure](https://www.home-assistant.io/integrations/marketplace/#uninstalling-a-repository).

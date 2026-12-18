@@ -365,6 +365,103 @@ class StoreTests(unittest.TestCase):
         self.store.receipt("snh:legacy:abc:123", "received", "device-a")
         self.assertIn(const.RECEIVED, self.text())
 
+    def test_logical_corruption_isolated_before_download(self):
+        item = record(title="Damaged")
+        self.send(item)
+        path = next(iter(self.store.notifications.segments))
+        with storage.database(path) as con:
+            con.execute("UPDATE records SET data='not json'")
+        self.store.notifications.segments[path] = (time.time(), time.time(), 999999)
+        other = record(title="Healthy")
+        self.send(other)
+        output = self.text()
+        self.assertIn("Healthy", output)
+        self.assertNotIn("Damaged", output)
+        self.assertTrue(list((self.store.notifications.path / "quarantine").iterdir()))
+        self.assertIn("damaged segment", self.text("diagnostics"))
+
+    def test_abandoned_preparation_keeps_protection_history(self):
+        item = record()
+        self.store.prepare(item)
+        self.store.discard_pending(item)
+        self.assertFalse(self.store.pending)
+        self.assertIn("Submission interrupted", self.text("diagnostics"))
+        repeated = record()
+        self.store.prepare(repeated)
+        self.assertEqual(repeated["destinations"][0]["status"], const.DUPLICATE)
+
+    def test_expired_pending_result_is_not_appended(self):
+        item = record(epoch=time.time() - 2 * 86400)
+        self.store.prepare(item)
+        self.store.configure(1, 10, 1)
+        self.store.result(item["destinations"][0]["tag"], const.SUBMITTED)
+        self.assertFalse(self.store.notifications.segments)
+
+    def test_clear_includes_excluded_segments_and_sidecars(self):
+        self.send(record())
+        path = next(iter(self.store.notifications.segments))
+        self.store.notifications.segments.clear()
+        sidecar = Path(str(path) + "-journal")
+        sidecar.write_bytes(b"stale")
+        self.store.clear("notifications")
+        self.assertFalse(path.exists())
+        self.assertFalse(sidecar.exists())
+
+    def test_disk_full_during_snapshot_releases_slot(self):
+        import errno
+        self.send(record())
+        def fail(directory):
+            (directory / "partial").write_bytes(b"partial snapshot")
+            raise OSError(errno.ENOSPC, "No space left on device")
+        with patch.object(self.store.notifications, "copy", side_effect=fail):
+            with self.assertRaises(OSError):
+                self.store.snapshot("notifications")
+        self.assertFalse(self.store.download_lock.locked())
+        self.assertEqual(list((self.path / "temporary").iterdir()), [])
+        with self.store.snapshot("diagnostics"):
+            pass
+
+    def test_sqlite_recovers_interrupted_write_on_start(self):
+        import subprocess
+        item = record()
+        self.send(item)
+        path = next(iter(self.store.notifications.segments))
+        self.store.close()
+        # Simulate a process dying after dirty pages were spilled but before commit.
+        code = """import sqlite3, os, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute('PRAGMA cache_size=4')
+c.execute('BEGIN IMMEDIATE')
+c.execute('UPDATE records SET data=?', ('x' * 500000,))
+os._exit(0)
+"""
+        subprocess.run([sys.executable, "-c", code, str(path)], check=True, timeout=10)
+        self.assertTrue(Path(str(path) + "-journal").exists())
+        self.store = LogStore(self.path, 0, 10, 1)
+        self.store.start()
+        self.assertIn(item["id"], self.text())
+        self.assertFalse(Path(str(path) + "-journal").exists())
+
+    def test_backup_copy_preserves_records_and_protection(self):
+        import shutil
+        item = record()
+        self.send(item)
+        self.store.diagnostic("TEST", "diagnostic")
+        self.store.close()
+        backup = Path(self.tmp.name) / "backup"
+        shutil.copytree(self.path, backup)
+        restored = LogStore(backup, 0, 10, 1)
+        restored.start()
+        try:
+            for kind, expected in (("notifications", item["id"]), ("diagnostics", "diagnostic")):
+                with restored.snapshot(kind) as snap:
+                    self.assertIn(expected, b"".join(iter(lambda: snap.read(), b"")).decode())
+            repeated = record()
+            restored.prepare(repeated)
+            self.assertEqual(repeated["destinations"][0]["status"], const.DUPLICATE)
+        finally:
+            restored.close()
+
     def test_diagnostic_uses_configured_clock(self):
         from datetime import timedelta
         self.store.clock = lambda: datetime(2026, 12, 16, 9, 30, tzinfo=timezone(timedelta(hours=-6)))

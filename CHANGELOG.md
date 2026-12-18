@@ -1,5 +1,15 @@
 # Changelog
 
+## v.0.4.0 — Chismocita
+
+- Corrected abandoned submission cleanup and isolated unexpected diagnostic and result logging failures.
+- Serialized configuration updates to preserve the latest saved settings.
+- Hardened notification registration checks and diagnostic exception reporting.
+- Improved SQLite integrity checks, interrupted-write recovery, segment isolation and clearing.
+- Prevented expired pending results from being added to the Notification Log.
+- Added complete uninstallation instructions and clarified download and storage limitations.
+- Expanded regression tests for cancellation, permissions, downloads, lifecycle and backup-copy recovery.
+
 ## v.0.3.0 — Chismocita
 
 - Added configurable duplicate and runaway protection intervals and a configurable runaway request threshold.

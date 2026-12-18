@@ -1,6 +1,6 @@
 # Simple Notification Hub (SNH) - AI reference
 
-Version: v.0.3.0 (Chismocita)
+Version: v.0.4.0 (Chismocita)
 Audience: AI systems assisting with Home Assistant automations, scripts and SNH configuration
 AI compatibility: Generic; independent of AI provider or model
 Scope: Current public functionality only. Do not assume undocumented inputs or capabilities.
@@ -234,6 +234,8 @@ Window behavior:
   - Error: Recorded in Diagnostic Log
 - Original untruncated content, warnings, failed and suppressed submissions: Diagnostic Log only
 - Receipt after record removal: Ignored; record not recreated
+- Pending submission abandoned by cancellation: Finalized as an interrupted failure
+- Successful result outside current time-based retention: Not added
 - Storage failure: Eligible submissions continue; storage error recorded in Diagnostic Log when available and HA system log; notification record may be missing
 
 ## Diagnostic Log
@@ -280,13 +282,13 @@ Window behavior:
     - Details: Rejected Companion App command
   - `SUBMISSION_FAILED`
     - Severity: Error
-    - Details: Destination resolution or submission error
+    - Details: Destination resolution or submission error, including interrupted submission
   - `STORAGE_ERROR`
     - Severity: Error
     - Details: Storage or download preparation failure
   - `INTERNAL_ERROR`
     - Severity: Error
-    - Details: Unexpected processing error
+    - Details: Unexpected processing error; arbitrary transport exception text excluded
 - Original truncated field text: Recorded once per affected field; transmitted value can be derived from truncation rules
 - Oversized diagnostic details: Shortened with a capacity marker if a single entry cannot fit
 - Corrective action: None
@@ -379,7 +381,7 @@ Management operations:
   - Link expiration: 5 minutes
   - Access: Authenticated administrator; do not share the signed link
   - Housekeeping: Before snapshot preparation
-  - Contents: Consistent snapshot after housekeeping
+  - Contents: Consistent snapshot after housekeeping; clearing the live log does not erase an already prepared snapshot
   - Concurrent downloads: Only one active across both logs; additional requests rejected until completion or cancellation
   - Temporary space: Additional free disk space for a copy of selected log
 - Clear notification log
@@ -395,6 +397,16 @@ Management operations:
   - Reinstallation: Empty logs and default settings
   - Native removal: Same deletion behavior; SNH-specific warning may not appear
   - Download any required records before removal
+  - Full uninstallation:
+    - Replace or remove calls to `simple_notification_hub.send` in dependent automations and scripts.
+    - Remove the integration configuration entry.
+    - Uninstall the Marketplace package separately if not already uninstalled.
+    - Restart Home Assistant.
+    - Verify configuration entry, package and action are absent.
+    - If residual files remain after a removal error: Remove only `custom_components/simple_notification_hub/` and `.storage/simple_notification_hub/` within the configuration directory after confirming removal; restart if residual files were removed.
+    - Do not manually edit shared Home Assistant storage or Marketplace metadata.
+  - User-authored automations and scripts: Not deleted automatically
+  - Clean reinstallation: Complete removal and restart before reinstalling; not required for normal supported updates
 
 Polling:
 
